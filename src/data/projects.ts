@@ -2,6 +2,7 @@ import type { StaticImageData } from "next/image";
 import genesisCover from "../../public/work/genesis/cover.webp";
 import magnusCover from "../../public/work/magnus/cover.webp";
 import spoorthisCover from "../../public/work/spoorthis/cover.webp";
+import kadakCover from "../../public/work/kadak/cover.jpg";
 
 export interface ProjectGalleryShot {
   src: StaticImageData;
@@ -37,6 +38,10 @@ export interface Project {
   coverAlt: string;
   /** Object-position utility to keep logos & hero copy unclipped inside 16:10 frames. */
   coverPosition: string;
+  /** Optional object-fit mode ("contain" preserves full brand sheets without cropping). */
+  coverFit?: "cover" | "contain";
+  /** Optional seamless background fill matching the asset edge color when coverFit="contain". */
+  coverBg?: string;
   gallery: ProjectGalleryShot[];
 }
 
@@ -193,10 +198,11 @@ export const projectsData: Project[] = [
     ctaLabel: "Visit Instagram",
     repoUrl: null,
     status: "VENTURE",
-    // TODO: Add public/work/kadak/cover.webp once a KADAK CODE screenshot is supplied, then import it above.
-    coverImage: null,
-    coverAlt: "KADAK CODE digital development studio showcase placeholder",
+    coverImage: kadakCover,
+    coverAlt: "KADAK CODE — Websites with a kick brand identity and logo mark",
     coverPosition: "object-center",
+    coverFit: "contain",
+    coverBg: "#FDF7E7",
     gallery: [],
   },
 ];
