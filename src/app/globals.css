@@ -1,33 +1,114 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-serif: var(--font-cormorant), Georgia, Cambria, serif;
+  --font-sans: var(--font-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-script: var(--font-alex-brush), Georgia, cursive;
+}
+
 @layer base {
   :root {
-    --color-canvas: #F5F0E8;
-    --color-canvas-secondary: #EAE2D6;
-    --color-card: #FFFCF7;
-    --color-text-primary: #29251F;
-    --color-text-secondary: #6E655B;
-    --color-burgundy-primary: #722F42;
-    --color-burgundy-secondary: #A66B78;
-    --color-burgundy-dark: #51202F;
-    --color-accent: #722F42;
-    --color-accent-soft: #A66B78;
-    --color-border: #DDD4C8;
+    --surface-canvas: #F5F0E8;
+    --surface-secondary: #EAE2D6;
+    --surface-card: #FFFCF7;
+    --surface-folder-1: #FBF7F2;
+    --surface-folder-2: #F6EDE8;
+    --surface-folder-3: #F1E3E0;
+    --surface-folder-4: #ECD8D7;
+    --ink-primary: #29251F;
+    --ink-secondary: #564E46;
+    --accent-primary: #722F42;
+    --accent-fill: #722F42;
+    --accent-fill-hover: #51202F;
+    --accent-soft: #A66B78;
+    --border-subtle: #DDD4C8;
+    --border-strong: #D5C7BC;
+    --btn-solid-bg: #29251F;
+    --btn-solid-text: #FFFCF7;
+    --scrollbar-thumb: #C8B9A6;
+    --selection-bg: rgba(200, 185, 166, 0.6);
 
-    --font-serif: "Cormorant Garamond", "Didot", "Bodoni MT", "Cinzel", "Playfair Display", "Georgia", "Cambria", serif;
-    --font-sans: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --font-script: "Alex Brush", "Playfair Display", "Cormorant Garamond", cursive, serif;
+    /* ID Badge surface tokens (Day) */
+    --badge-bg: #FFFCF7;
+    --badge-border: #DDD4C8;
+    --badge-shadow: 0 24px 48px -12px rgba(41, 37, 31, 0.14), 0 4px 14px -2px rgba(114, 47, 66, 0.06);
+    --badge-glare-core: rgba(255, 255, 255, 0.48);
+    --badge-glare-mid: rgba(255, 252, 247, 0.16);
+    --graph-0: #EAE2D6;
+    --graph-1: #D9B7C0;
+    --graph-2: #B97D8C;
+    --graph-3: #8F4458;
+    --graph-4: #722F42;
+
+    /* Hero signature tokens (Day) */
+    --signature-stroke: #722F42;
+    --signature-flourish: #A66B78;
+    --signature-glow: none;
+
+    /* Legacy token aliases */
+    --color-canvas: var(--surface-canvas);
+    --color-canvas-secondary: var(--surface-secondary);
+    --color-card: var(--surface-card);
+    --color-text-primary: var(--ink-primary);
+    --color-text-secondary: var(--ink-secondary);
+    --color-burgundy-primary: var(--accent-primary);
+    --color-burgundy-secondary: var(--accent-soft);
+    --color-burgundy-dark: var(--accent-fill-hover);
+    --color-accent: var(--accent-primary);
+    --color-accent-soft: var(--accent-soft);
+    --color-border: var(--border-subtle);
+    color-scheme: light;
+  }
+
+  html.dark {
+    --surface-canvas: #181114;
+    --surface-secondary: #22181C;
+    --surface-card: #2A1D22;
+    --surface-folder-1: #2F2026;
+    --surface-folder-2: #36232A;
+    --surface-folder-3: #3D262F;
+    --surface-folder-4: #452934;
+    --ink-primary: #F5EFE6;
+    --ink-secondary: #CFC3B8;
+    --accent-primary: #E299AB;
+    --accent-fill: #8F3B53;
+    --accent-fill-hover: #722F42;
+    --accent-soft: #C47A8D;
+    --border-subtle: #423037;
+    --border-strong: #563E47;
+    --btn-solid-bg: #F5EFE6;
+    --btn-solid-text: #181114;
+    --scrollbar-thumb: #5A414A;
+    --selection-bg: rgba(166, 107, 120, 0.38);
+
+    /* ID Badge surface tokens (Night Shift) */
+    --badge-bg: #22171B;
+    --badge-border: #593E48;
+    --badge-shadow: 0 26px 56px -10px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(226, 153, 171, 0.12), inset 0 1px 0 rgba(245, 239, 230, 0.14);
+    --badge-glare-core: rgba(245, 239, 230, 0.22);
+    --badge-glare-mid: rgba(226, 153, 171, 0.08);
+    --graph-0: #33242A;
+    --graph-1: #5D3140;
+    --graph-2: #873E54;
+    --graph-3: #B9637B;
+    --graph-4: #E299AB;
+
+    /* Hero signature tokens (Night Shift — brighter lighter rose + soft glow) */
+    --signature-stroke: #F4BCCB;
+    --signature-flourish: #E299AB;
+    --signature-glow: drop-shadow(0 0 10px rgba(244, 188, 203, 0.34)) drop-shadow(0 0 24px rgba(226, 153, 171, 0.16));
+    color-scheme: dark;
   }
 
   * {
-    border-color: #DDD4C8;
+    border-color: var(--border-subtle);
     box-sizing: border-box;
   }
 
   html {
-    background-color: #F5F0E8;
-    color: #29251F;
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
     scroll-behavior: smooth;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -39,9 +120,11 @@
   body {
     margin: 0;
     padding: 0;
-    background-color: #F5F0E8;
-    color: #29251F;
-    font-family: var(--font-sans);
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
     overflow-x: clip;
     max-width: 100%;
     position: relative;
@@ -55,48 +138,79 @@
     max-width: 100%;
   }
 
-  /* Accessible focus rings in signature burgundy */
+  /* Accessible focus rings in signature accent */
   a:focus-visible,
   button:focus-visible,
   input:focus-visible,
+  select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #722F42;
+    outline: 2px solid var(--accent-primary);
     outline-offset: 3px;
   }
 
-  /* Refined warm scrollbar */
+  /* Refined scrollbar */
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #F5F0E8;
+    background: var(--surface-canvas);
   }
   ::-webkit-scrollbar-thumb {
-    background: #A66B78;
+    background: var(--scrollbar-thumb);
     border-radius: 4px;
-    border: 2px solid #F5F0E8;
+    border: 2px solid var(--surface-canvas);
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #722F42;
+    background: var(--accent-primary);
   }
 }
 
-/* Typography Utility Classes */
-.font-serif {
-  font-family: var(--font-serif);
+/* Paper grain adapts blend mode in Night Shift dark theme */
+.paper-grain-layer {
+  opacity: 0.036;
+  mix-blend-mode: multiply;
+}
+html.dark .paper-grain-layer {
+  opacity: 0.04;
+  mix-blend-mode: screen;
 }
 
-.font-sans {
-  font-family: var(--font-sans);
+/* Shared Section Vertical Spacing Token (py-24 md:py-32) */
+.section-spacing {
+  padding-block: 6rem;
 }
 
-.font-mono {
-  font-family: var(--font-mono);
+@media (min-width: 768px) {
+  .section-spacing {
+    padding-block: 8rem;
+  }
 }
 
-.font-script {
-  font-family: var(--font-script);
+/* Reserved right gutter for the docked 45% passport badge on 1280px–1719px viewports.
+   Above 1720px, max-w-7xl (1280px) naturally leaves >= 220px clear on the right. */
+@media (min-width: 1280px) and (max-width: 1719px) {
+  .dock-safe-gutter {
+    padding-right: 212px !important;
+  }
+}
+
+/* Exact viewport-based slide width for the pinned Work horizontal track (never % inside flex track) */
+.work-pinned-stage {
+  --slide-w: min(86vw, 1080px);
+  --slide-gap: 2rem;
+}
+
+@media (min-width: 1280px) and (max-width: 1719px) {
+  .work-pinned-stage {
+    --slide-w: min(calc(100vw - 212px - 4rem), 1040px);
+  }
+}
+
+@media (min-width: 1720px) {
+  .work-pinned-stage {
+    --slide-w: min(74vw, 1140px);
+  }
 }
 
 /* Subtle burgundy ambient lighting */
@@ -233,35 +347,31 @@
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-slide-up-1 {
-  animation: slideUpFade 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.05s forwards;
-  opacity: 0;
+  animation: slideUpFade 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0s both;
 }
 
 .animate-slide-up-2 {
-  animation: slideUpFade 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.18s forwards;
-  opacity: 0;
+  animation: slideUpFade 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
 }
 
 .animate-slide-up-3 {
-  animation: slideUpFade 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.32s forwards;
-  opacity: 0;
+  animation: slideUpFade 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
 }
 
 .animate-slide-up-4 {
-  animation: slideUpFade 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.45s forwards;
-  opacity: 0;
+  animation: slideUpFade 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
 }
 
 .animate-word-reveal {
-  animation: wordUpFade 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: wordUpFade 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0s both;
 }
 
 .animate-image-reveal {
-  animation: imageRevealClip 1.1s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: imageRevealClip 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-float-subtle {
@@ -271,7 +381,7 @@
 @keyframes cardEnterRight {
   0% {
     opacity: 0;
-    transform: perspective(1200px) translateX(80px) rotateY(-12deg) scale(0.95);
+    transform: perspective(1200px) translateX(48px) rotateY(-8deg) scale(0.97);
   }
   100% {
     opacity: 1;
@@ -279,29 +389,60 @@
   }
 }
 
-@keyframes labelFloat {
+@keyframes labelFloatA {
   0%, 100% {
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-6px);
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes labelFloatB {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes labelFloatC {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-9px);
+  }
+}
+
+@keyframes labelFloatD {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
   }
 }
 
 .animate-card-enter {
-  animation: cardEnterRight 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both;
+  animation: cardEnterRight 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.04s both;
 }
 
 .animate-label-float-1 {
-  animation: labelFloat 5s ease-in-out infinite;
+  animation: labelFloatA 5.2s ease-in-out infinite;
 }
 
 .animate-label-float-2 {
-  animation: labelFloat 6s ease-in-out 1.2s infinite;
+  animation: labelFloatB 4.6s ease-in-out 0.8s infinite;
 }
 
 .animate-label-float-3 {
-  animation: labelFloat 5.5s ease-in-out 0.6s infinite;
+  animation: labelFloatC 6.4s ease-in-out 1.4s infinite;
+}
+
+.animate-label-float-4 {
+  animation: labelFloatD 6.8s ease-in-out 0.4s infinite;
 }
 
 /* Ambient Color Floating & Movement */
@@ -438,17 +579,273 @@
   clip-path: inset(0 0 100% 0);
 }
 
-/* Reduced Motion Safety */
+/* Passport Stamp "Thunk" & Ink Bleed Animations */
+@keyframes stampThunk {
+  0% {
+    opacity: 0;
+    transform: scale(1.65) rotate(calc(var(--stamp-rot, 0deg) - 14deg));
+  }
+  58% {
+    opacity: 1;
+    transform: scale(0.92) rotate(calc(var(--stamp-rot, 0deg) + 2deg));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(var(--stamp-rot, 0deg));
+  }
+}
+
+@keyframes inkBleed {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.38);
+  }
+}
+
+@keyframes passCompleteGlow {
+  0%, 100% {
+    box-shadow:
+      0 18px 38px -10px rgba(114, 47, 66, 0.24),
+      0 0 0 2px rgba(114, 47, 66, 0.35),
+      0 0 28px 2px rgba(114, 47, 66, 0.24);
+  }
+  50% {
+    box-shadow:
+      0 22px 46px -10px rgba(114, 47, 66, 0.34),
+      0 0 0 2px rgba(114, 47, 66, 0.55),
+      0 0 38px 6px rgba(166, 107, 120, 0.34);
+  }
+}
+
+.animate-stamp-thunk {
+  animation: stampThunk 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-ink-bleed {
+  animation: inkBleed 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.passport-complete-glow {
+  animation: passCompleteGlow 3.2s ease-in-out infinite;
+}
+
+@keyframes stampFlyToBadge {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.15) rotate(-6deg);
+  }
+  70% {
+    opacity: 0.95;
+    transform: translate3d(125px, 34px, 0) scale(0.55) rotate(6deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(150px, 42px, 0) scale(0.32) rotate(0deg);
+  }
+}
+
+@keyframes badgeThunk {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(5px) scale(0.97);
+  }
+  70% {
+    transform: translateY(-2px) scale(1.015);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-stamp-fly {
+  animation: stampFlyToBadge 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-badge-thunk {
+  animation: badgeThunk 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Spoorthi's The Duckling Interactive Crayon Doodle & Waddling Duck */
+@keyframes crayonDraw {
+  from {
+    stroke-dashoffset: 2100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes duckWalk {
+  0% {
+    transform: translateX(-56px);
+  }
+  100% {
+    transform: translateX(640px);
+  }
+}
+
+@keyframes duckWaddle {
+  0%, 100% {
+    transform: translateY(0px) rotate(-4deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(5deg);
+  }
+}
+
+.animate-crayon-draw {
+  animation: crayonDraw 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-duck-walk {
+  animation: duckWalk 7.5s linear infinite;
+}
+
+.animate-duck-waddle {
+  animation: duckWaddle 0.48s ease-in-out infinite;
+}
+
+/* Fountain-Pen SVG Signature Draw (~1.4s, once per session) */
+.signature-hidden {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+
+.signature-drawn {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+@keyframes signatureDraw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.animate-signature-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: signatureDraw 1.4s cubic-bezier(0.32, 0, 0.22, 1) forwards;
+}
+
+.animate-signature-dot {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: signatureDraw 0.22s ease-out forwards;
+}
+
+.animate-signature-flourish {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: signatureDraw 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Burgundy Ink Custom Cursor (dot -> ring over interactive elements) */
+.ink-cursor-indicator {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background-color: var(--accent-primary);
+  border: 1.5px solid var(--accent-primary);
+  transition: width 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    height 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 200ms ease,
+    opacity 180ms ease;
+}
+
+.ink-cursor-indicator[data-mode="ring"] {
+  width: 30px;
+  height: 30px;
+  background-color: rgba(166, 107, 120, 0.14);
+  border-color: var(--accent-primary);
+}
+
+@keyframes streamPacket {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.animate-stream-packet {
+  animation: streamPacket 1.6s linear infinite;
+}
+
+/* Reduced Motion Safety: reduce entrance motion to a simple fade and disable ambient loops */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+  html {
     scroll-behavior: auto !important;
-    transform: none !important;
-    clip-path: none !important;
+  }
+
+  .animate-fade-in,
+  .animate-slide-up-1,
+  .animate-slide-up-2,
+  .animate-slide-up-3,
+  .animate-slide-up-4,
+  .animate-word-reveal,
+  .animate-image-reveal,
+  .animate-card-enter {
+    animation: fadeIn 0.2s ease-out both !important;
+  }
+
+  .animate-float-subtle,
+  .animate-label-float-1,
+  .animate-label-float-2,
+  .animate-label-float-3,
+  .animate-label-float-4,
+  .animate-ambient-slow,
+  .animate-ambient-medium,
+  .animate-ambient-fast,
+  .animate-scroll-line,
+  .animate-pulse,
+  .animate-bounce,
+  .animate-stamp-thunk,
+  .animate-ink-bleed,
+  .animate-stamp-fly,
+  .animate-badge-thunk,
+  .animate-crayon-draw,
+  .animate-duck-walk,
+  .animate-duck-waddle,
+  .animate-signature-draw,
+  .animate-signature-dot,
+  .animate-signature-flourish,
+  .animate-stream-packet,
+  .passport-complete-glow {
+    animation: none !important;
+  }
+
+  .animate-signature-draw,
+  .animate-signature-dot,
+  .animate-signature-flourish,
+  .signature-hidden {
+    stroke-dashoffset: 0 !important;
     opacity: 1 !important;
+  }
+
+  .reveal-init,
+  .reveal-scale-init {
+    transform: none !important;
+    transition: opacity 0.2s ease-out !important;
+  }
+
+  .curtain-mask,
+  .curtain-mask-closed {
+    clip-path: none !important;
+    transition: opacity 0.2s ease-out !important;
   }
 }

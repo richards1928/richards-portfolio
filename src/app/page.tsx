@@ -1,34 +1,46 @@
-"use client";
-
 import Navigation from "@/components/Navigation";
+import ScrollProgressBar from "@/components/ScrollProgressBar";
 import Hero from "@/components/Hero";
-import InteractiveCanvas from "@/components/InteractiveCanvas";
+import PaperGrain from "@/components/PaperGrain";
+import InkCursor from "@/components/InkCursor";
 import WorkAnchor from "@/components/WorkAnchor";
 import AboutSection from "@/components/AboutSection";
 import ExpertiseSection from "@/components/ExpertiseSection";
 import PhilosophySection from "@/components/PhilosophySection";
 import EducationSection from "@/components/EducationSection";
 import ContactAnchor from "@/components/ContactAnchor";
+import { PassportProvider } from "@/context/PassportContext";
+import { getGitHubContributions } from "@/lib/githubContributions";
 
-export default function Home() {
+export default async function Home() {
+  const githubGraph = await getGitHubContributions();
+
   return (
-    <div className="relative min-h-screen bg-[#F5F0E8] text-[#29251F]">
-      {/* Restrained Warm Ambient Background Canvas */}
-      <InteractiveCanvas />
+    <PassportProvider>
+      <div className="relative min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)]">
+        {/* Fixed Subtle Cotton Paper-Grain Texture (3.6% SVG Noise) */}
+        <PaperGrain />
 
-      {/* Minimal Modern Navigation */}
-      <Navigation />
+        {/* Desktop Burgundy Ink Cursor + Serif Heading Ink Trail */}
+        <InkCursor />
 
-      {/* Main Editorial Flow */}
-      <main className="relative z-10">
-        <Hero />
-        <AboutSection />
-        <WorkAnchor />
-        <PhilosophySection />
-        <ExpertiseSection />
-        <EducationSection />
-        <ContactAnchor />
-      </main>
-    </div>
+        {/* Right-Edge 3px Burgundy Scroll Progress Indicator */}
+        <ScrollProgressBar />
+
+        {/* Minimal Modern Navigation */}
+        <Navigation />
+
+        {/* Main Editorial Flow */}
+        <main id="main-content" tabIndex={-1} className="relative z-10 outline-none">
+          <Hero githubGraph={githubGraph} />
+          <AboutSection />
+          <WorkAnchor />
+          <PhilosophySection />
+          <ExpertiseSection />
+          <EducationSection />
+          <ContactAnchor />
+        </main>
+      </div>
+    </PassportProvider>
   );
 }

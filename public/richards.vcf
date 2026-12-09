@@ -1,0 +1,14 @@
+BEGIN:VCARD
+VERSION:3.0
+N:Dakarapu;Richards;;;
+FN:Richards Dakarapu
+TITLE:Full-Stack Developer & Creative Engineer
+ORG:KADAK CODE
+TEL;TYPE=CELL:+916281967780
+EMAIL;TYPE=INTERNET:richardsdakarapu19@gmail.com
+ADR;TYPE=WORK:;;Hyderabad;Telangana;;India
+URL:https://richardsdakarapu.com
+URL;TYPE=GitHub:https://github.com/richards1928
+URL;TYPE=LinkedIn:https://www.linkedin.com/in/richards-dakarapu-59124b3a7
+NOTE:Full-Stack Developer & Creative Engineer based in Hyderabad, India.
+END:VCARD

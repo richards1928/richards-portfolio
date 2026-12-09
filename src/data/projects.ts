@@ -1,127 +1,206 @@
+import type { StaticImageData } from "next/image";
+import genesisCover from "../../public/work/genesis/cover.webp";
+import magnusCover from "../../public/work/magnus/cover.webp";
+import spoorthisCover from "../../public/work/spoorthis/cover.webp";
+
+export interface ProjectGalleryShot {
+  src: StaticImageData;
+  alt: string;
+  caption: string;
+}
+
 export interface Project {
+  slug: string;
   id: string;
   number: string;
   title: string;
+  shortLabel: string;
   category: string;
   year: string;
   location: string;
-  description: string;
+  /** Concise one-line outcome shown on the Selected Works card (<= ~18 words). */
+  outcome: string;
+  /** Concise 3-4 technology chips shown on the Selected Works card. */
+  cardTech: string[];
+  /** Full editorial copy preserved for /work/[slug] case-study pages. */
+  businessDescription: string;
+  platformDeveloped: string;
   contribution: string;
+  /** Full technology list displayed on the case-study page. */
   technologies: string[];
-  liveUrl: string | null;
+  capabilities?: string[];
+  liveUrl: string;
+  ctaLabel: string;
   repoUrl: string | null;
-  image: string | null;
-  status: "ACTIVE" | "VENTURE" | "IN_DEVELOPMENT";
-  statusNote?: string;
-  services?: string[];
+  status: "ACTIVE" | "VENTURE";
+  coverImage: StaticImageData | null;
+  coverAlt: string;
+  /** Object-position utility to keep logos & hero copy unclipped inside 16:10 frames. */
+  coverPosition: string;
+  gallery: ProjectGalleryShot[];
 }
 
 export const projectsData: Project[] = [
   {
+    slug: "genesis",
     id: "genesis-diagnostic",
     number: "01",
     title: "Genesis Diagnostic",
-    category: "Commercial Medical Diagnostic Platform",
+    shortLabel: "Genesis",
+    category: "Medical Diagnostics",
     year: "2026",
     location: "Hafeezpet, Hyderabad",
-    description:
-      "A comprehensive digital presence and patient information platform for a premier medical diagnostic laboratory based in Hafeezpet, Hyderabad. Engineered with a responsive architecture focusing on diagnostic test catalogs, advanced genetic testing portfolios, mobile-first patient orientation, and direct consultation inquiries.",
+    outcome:
+      "Patient-first diagnostic portal and searchable lab directory engineered for sub-second mobile access.",
+    cardTech: ["Next.js", "TypeScript", "Tailwind CSS", "Supabase"],
+    businessDescription:
+      "A clinical pathology laboratory business based in Hafeezpet, Hyderabad, providing diagnostic testing, advanced genetic screenings, preventive health packages, and comprehensive medical investigations for patients and healthcare providers.",
+    platformDeveloped:
+      "Engineered a dedicated patient-facing digital diagnostic platform and searchable laboratory directory. The platform enables patients to explore diagnostic test profiles, review advanced genetic testing portfolios, understand preparation protocols, and seamlessly arrange home sample collections or in-clinic appointments with sub-second page performance.",
     contribution:
-      "End-to-end design and frontend development, test categorization architecture, responsive layouts, search engine optimization, and production deployment.",
+      "Architected the complete responsive web application, designed the patient navigation hierarchy and test categorization architecture, implemented type-safe test directory search, integrated direct consultation workflows, and optimized initial load speeds and SEO for low-bandwidth mobile networks.",
     technologies: [
+      "Next.js (App Router)",
       "React 19",
       "TypeScript",
-      "Vite",
       "Tailwind CSS",
-      "Lucide Icons",
+      "Supabase",
+      "Accessible DOM",
       "SEO Architecture",
     ],
-    liveUrl: "https://genesisdiagnostic.in/",
+    liveUrl: "https://genesisdiagnostic.in",
+    ctaLabel: "Visit site",
     repoUrl: "https://github.com/richards1928/genesisdiagnostics",
-    image: "/projects/genesis-diagnostic.jpg",
     status: "ACTIVE",
+    coverImage: genesisCover,
+    coverAlt:
+      "Genesis Diagnostics & Imaging Centre website showing diagnostic and genetic services hero with laboratory specialist",
+    coverPosition: "object-[14%_center]",
+    gallery: [],
   },
   {
+    slug: "magnus",
     id: "magnus-furniture",
     number: "02",
     title: "Magnus Office Furniture",
-    category: "Commercial Workspace Catalog & 3D Interactive Platform",
+    shortLabel: "Magnus",
+    category: "Commercial Furniture",
     year: "2026",
     location: "Hyderabad, India",
-    description:
-      "Commercial web platform for high-end corporate furniture manufacturing in Hyderabad. Integrates product showcase galleries, ergonomic workstation catalogs, and interactive 3D spatial design capabilities using modern WebGL rendering.",
+    outcome:
+      "Interactive commercial furniture catalogue with 3D WebGL workspace previews for corporate interiors.",
+    cardTech: ["React 19", "Three.js", "WebGL", "Tailwind CSS"],
+    businessDescription:
+      "A commercial office furniture manufacturer in Hyderabad delivering ergonomic seating systems, collaborative modular desking, executive suites, acoustic meeting pods, and turnkey corporate interior fit-outs.",
+    platformDeveloped:
+      "Engineered an interactive digital catalogue and spatial 3D workspace presentation. The platform showcases modular furniture collections and ergonomic workstation galleries with fluid category transitions and an interactive 3D WebGL room visualizer that allows corporate clients and architects to inspect furniture pieces and spatial arrangements from any perspective.",
     contribution:
-      "Architecture and full frontend engineering, product catalog state management, responsive UI, and 3D viewport integration.",
+      "Built the complete front-end architecture and product catalog state management, integrated Three.js and HTML5 Canvas viewports for interactive 3D model inspection, configured realistic studio lighting in WebGL, designed responsive specification matrices, and established direct commercial inquiry funnels.",
     technologies: [
       "React 19",
       "Three.js",
       "React Three Fiber",
+      "WebGL",
       "TypeScript",
-      "Vite",
       "Tailwind CSS",
+      "Canvas API",
       "Framer Motion",
     ],
-    liveUrl: "https://magnusofficefurniture.com/",
+    liveUrl: "https://magnusofficefurniture.com",
+    ctaLabel: "Visit site",
     repoUrl: "https://github.com/richards1928/magnusfurniture",
-    image: "/projects/magnus-furniture.jpg",
     status: "ACTIVE",
+    coverImage: magnusCover,
+    coverAlt:
+      "Magnus Office Furniture website hero showcasing modern executive desk and workspace interior",
+    coverPosition: "object-[10%_center]",
+    gallery: [],
   },
   {
+    slug: "spoorthis",
     id: "spoorthis-duckling",
     number: "03",
     title: "Spoorthi's The Duckling",
-    category: "Educational Institution Web Platform",
+    shortLabel: "Spoorthi's",
+    category: "Education",
     year: "2026",
     location: "Papi Reddy Nagar, Hyderabad",
-    description:
-      "Official institutional platform and digital presence for Spoorthi's The Duckling, a premier values-driven school in Papi Reddy Nagar, Hyderabad, nurturing children from Nursery through 7th Grade. Features structured academic curriculum pathways, interactive admissions inquiry workflows, campus facilities showcases, and dedicated parental communications.",
+    outcome:
+      "Institutional school web platform with structured curriculum pathways, admissions workflows, and parent communications.",
+    cardTech: ["Next.js", "TypeScript", "Tailwind CSS", "SEO"],
+    businessDescription:
+      "A progressive values-driven educational institution in Papi Reddy Nagar, Hyderabad, nurturing children from Nursery through 7th Grade through foundational learning curricula, ethical and social development, sensory exploration, and activity-based learning.",
+    platformDeveloped:
+      "Developed the official institutional website and digital parent communication portal. The platform presents structured academic curriculum pathways, campus facilities showcases, admission schedules, interactive enrollment inquiry workflows, and dedicated announcements for prospective and current families.",
     contribution:
-      "End-to-end design and frontend development, academic curriculum architecture, admissions workflows, responsive layout engineering, and local search engine optimization.",
+      "Executed the end-to-end visual design and front-end engineering, implemented accessible responsive layouts with zero cumulative layout shift (CLS), built interactive admissions inquiry forms, and structured semantic local SEO to enhance educational discovery.",
     technologies: [
+      "Next.js",
       "React",
       "TypeScript",
       "Tailwind CSS",
-      "Next.js Architecture",
+      "Framer Motion",
+      "Semantic HTML5",
       "Web A11y",
       "SEO Architecture",
     ],
-    liveUrl: "https://spoorthisduckling.in/",
+    liveUrl: "https://spoorthisduckling.in",
+    ctaLabel: "Visit site",
     repoUrl: null,
-    image: "/projects/spoorthi-preview.png",
     status: "ACTIVE",
+    coverImage: spoorthisCover,
+    coverAlt:
+      "Spoorthi's The Duckling school website hero showcasing sunlit campus playground and admissions call-to-action",
+    coverPosition: "object-[18%_center]",
+    gallery: [],
   },
   {
+    slug: "kadak",
     id: "kadak-code",
     number: "04",
     title: "KADAK CODE",
-    category: "Web Development Venture & Studio",
+    shortLabel: "KADAK CODE",
+    category: "Digital Development Studio",
     year: "2026",
     location: "Hyderabad, India",
-    description:
-      "KADAK CODE is a web development venture focused on building modern websites and digital experiences for businesses across industries. From business websites and landing pages to e-commerce and custom web applications, we help turn business ideas into effective digital experiences.",
+    outcome:
+      "Co-founded web development studio crafting custom business sites, storefronts, and full-stack software.",
+    cardTech: ["Next.js", "TypeScript", "PostgreSQL", "REST APIs"],
+    businessDescription:
+      "A freelance web development venture founded by two friends in Hyderabad. KADAK CODE is dedicated to building durable modern websites and bespoke digital solutions for businesses, startups, and founders across diverse commercial industries.",
+    platformDeveloped:
+      "Operates as a flexible digital engineering studio delivering end-to-end commercial solutions across core service disciplines: modern business websites, bespoke portfolio platforms, high-conversion landing pages, e-commerce storefronts, custom web applications, and full-stack software architecture.",
     contribution:
-      "Co-founder & Lead Engineer: Directing client solutions, technical architecture, responsive UI design, and production delivery.",
-    technologies: [
-      "Next.js & React",
-      "TypeScript",
-      "Tailwind CSS",
-      "E-Commerce Architecture",
-      "Custom Web Apps",
-      "Performance & SEO",
-    ],
-    services: [
+      "Co-founder and lead full-stack engineer. Overseeing client technical scoping, system architecture, database schema design, bespoke typographic design direction, reusable component library development, and cloud deployment pipelines.",
+    capabilities: [
       "Business Websites",
       "Portfolio Websites",
       "High-Conversion Landing Pages",
-      "E-Commerce Websites",
+      "E-Commerce Platforms",
       "Custom Web Applications",
-      "Industry-Specific Web Solutions",
+      "Full-Stack Development",
+    ],
+    technologies: [
+      "Full-Stack Architecture",
+      "Next.js & React",
+      "TypeScript",
+      "PostgreSQL",
+      "Tailwind CSS",
+      "RESTful APIs",
+      "Performance & SEO",
     ],
     liveUrl: "https://www.instagram.com/kadak.code?utm_source=qr",
+    ctaLabel: "Visit Instagram",
     repoUrl: null,
-    image: null,
     status: "VENTURE",
-    statusNote: "Web Development Venture & Studio",
+    // TODO: Add public/work/kadak/cover.webp once a KADAK CODE screenshot is supplied, then import it above.
+    coverImage: null,
+    coverAlt: "KADAK CODE digital development studio showcase placeholder",
+    coverPosition: "object-center",
+    gallery: [],
   },
 ];
 
+export function getProjectBySlug(slug: string): Project | undefined {
+  return projectsData.find((p) => p.slug === slug);
+}

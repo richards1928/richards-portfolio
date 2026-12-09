@@ -1,445 +1,1178 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
+import richardsProfile from "../../public/images/richards-profile.jpg";
+import { SITE_CONFIG } from "@/config/siteConfig";
+import type { GitHubContributionData } from "@/lib/githubContributions";
+import { usePassport, type RecentStamp } from "@/context/PassportContext";
+import { useSitePreferences } from "@/context/SitePreferencesContext";
+import {
+  PassportStampCell,
+  PassportStampSvg,
+  STAMP_CONFIGS,
+} from "@/components/PassportStamps";
+import VCardQrCode from "@/components/VCardQrCode";
 
 interface IdentityCard3DProps {
   className?: string;
   showLanyard?: boolean;
+  priority?: boolean;
+  enableDocking?: boolean;
+  githubGraph?: GitHubContributionData;
+  hideWhenInHero?: boolean;
+  onDockChange?: (docked: boolean) => void;
+}
+
+const DESKTOP_DOCK_MIN_WIDTH = 1280;
+const DOCK_SCALE = 0.45;
+const MAX_SWING_DEG = 6;
+const MAX_TILT_DEG = 8;
+const UNCLIP_PULL_PX = 110;
+
+const GRAPH_COLORS = [
+  "var(--graph-0)",
+  "var(--graph-1)",
+  "var(--graph-2)",
+  "var(--graph-3)",
+  "var(--graph-4)",
+];
+
+function softClamp(val: number, max: number): number {
+  const sign = val < 0 ? -1 : 1;
+  const abs = Math.abs(val);
+  return sign * max * Math.tanh(abs / max);
+}
+
+/** Synthesizes a crisp mechanical lanyard unclip snap via Web Audio API (opt-in only). */
+function playUnclipSnapSound() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    // Short metallic click oscillator
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(1650, now);
+    osc.frequency.exponentialRampToValueAtTime(360, now + 0.045);
+    oscGain.gain.setValueAtTime(0.22, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(oscGain);
+    oscGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.06);
+
+    // Crisp transient snap burst
+    const bufferSize = Math.floor(ctx.sampleRate * 0.035);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.22));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 2400;
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.25, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noise.start(now);
+
+    setTimeout(() => {
+      ctx.close().catch(() => { });
+    }, 150);
+  } catch {
+    // Ignore audio context errors
+  }
 }
 
 export default function IdentityCard3D({
   className = "",
   showLanyard = true,
+  priority = false,
+  enableDocking = false,
+  githubGraph,
+  hideWhenInHero = false,
+  onDockChange,
 }: IdentityCard3DProps) {
   const cardRef = useRef<HTMLDivElement>(null);
+  const pendulumRef = useRef<HTMLDivElement>(null);
+  const dragLayerRef = useRef<HTMLDivElement>(null);
+  const strapRef = useRef<HTMLDivElement>(null);
+
   const [rotate, setRotate] = useState({ x: 0, y: 0 });
+  const [glare, setGlare] = useState({ x: 50, y: 50, active: false });
   const [isHovered, setIsHovered] = useState(false);
   const [isFlipped, setIsFlipped] = useState(false);
   const [isFlipping, setIsFlipping] = useState(false);
+  const [isDocked, setIsDocked] = useState(false);
+  const { soundEnabled, toggleSound } = useSitePreferences();
+  const [isDragging, setIsDragging] = useState(false);
+  const [pullCue, setPullCue] = useState<"idle" | "pulling" | "ready" | "unclipped">("idle");
+  const [hydTime, setHydTime] = useState("");
   const [copiedEmail, setCopiedEmail] = useState(false);
-  const [copiedPhone, setCopiedPhone] = useState(false);
 
-  const toggleFlip = () => {
+  // Desktop docked stamp toast + fly-into-badge + thunk feedback
+  const [dockToast, setDockToast] = useState<{
+    stamp: RecentStamp;
+    phase: "show" | "fly";
+  } | null>(null);
+  const [badgeThunkKey, setBadgeThunkKey] = useState(0);
+
+  // Drag + 2D spring-back physics refs (60fps, zero React re-renders per frame)
+  const dragPhysRef = useRef({
+    pointerId: -1,
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    lastTime: 0,
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    rafId: null as number | null,
+    lastFrame: 0,
+  });
+
+  const {
+    collectedSet,
+    count: stampCount,
+    total: totalStamps,
+    isComplete,
+    recentStamp,
+    reducedMotion,
+    resetStamps,
+  } = usePassport();
+
+  // Live Hyderabad IST clock for the back face
+  useEffect(() => {
+    const updateClock = () => {
+      try {
+        const fmt = new Intl.DateTimeFormat("en-US", {
+          timeZone: SITE_CONFIG.timezone,
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        });
+        setHydTime(`${fmt.format(new Date())} IST`);
+      } catch {
+        setHydTime("IST");
+      }
+    };
+    updateClock();
+    const timer = setInterval(updateClock, 15000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Cleanup drag spring rAF on unmount
+  useEffect(() => {
+    const phys = dragPhysRef.current;
+    return () => {
+      if (phys.rafId !== null) cancelAnimationFrame(phys.rafId);
+    };
+  }, []);
+
+  // Notify parent when docking state changes (used to hand off between 3D hero badge and 2D docked badge)
+  useEffect(() => {
+    onDockChange?.(isDocked);
+  }, [isDocked, onDockChange]);
+
+  // Trigger enlarged stamp toast next to docked badge -> fly into badge -> badge thunk
+  useEffect(() => {
+    if (!recentStamp) return;
+
+    const showTimer = setTimeout(() => {
+      setDockToast({ stamp: recentStamp, phase: "show" });
+    }, 0);
+
+    const flyTimer = setTimeout(() => {
+      if (!reducedMotion) {
+        setDockToast((prev) =>
+          prev && prev.stamp.ts === recentStamp.ts ? { ...prev, phase: "fly" } : prev
+        );
+      }
+    }, 1050);
+
+    const thunkTimer = setTimeout(() => {
+      setBadgeThunkKey((k) => k + 1);
+    }, reducedMotion ? 80 : 1480);
+
+    const hideTimer = setTimeout(() => {
+      setDockToast((prev) => (prev && prev.stamp.ts === recentStamp.ts ? null : prev));
+    }, reducedMotion ? 1900 : 1750);
+
+    return () => {
+      clearTimeout(showTimer);
+      clearTimeout(flyTimer);
+      clearTimeout(thunkTimer);
+      clearTimeout(hideTimer);
+    };
+  }, [recentStamp, reducedMotion]);
+
+  // Docking state + 60fps scroll-velocity damped spring pendulum physics (>= 1280px only)
+  useEffect(() => {
+    if (!enableDocking || typeof window === "undefined") return;
+
+    let rafId: number | null = null;
+    let lastScrollY = window.scrollY;
+    let lastScrollTime = performance.now();
+    let scrollVelocity = 0;
+
+    let angle = 0;
+    let angularVelocity = 0;
+    let lastFrameTime = performance.now();
+
+    const checkDock = () => {
+      const desktop = window.innerWidth >= DESKTOP_DOCK_MIN_WIDTH;
+      if (!desktop) {
+        setIsDocked(false);
+        return false;
+      }
+      const heroEl = document.getElementById("hero");
+      const threshold = heroEl
+        ? Math.max(320, heroEl.offsetHeight * 0.58)
+        : Math.max(320, window.innerHeight * 0.58);
+      const shouldDock = window.scrollY > threshold;
+      setIsDocked(shouldDock);
+      return shouldDock;
+    };
+
+    const applyTransform = (deg: number) => {
+      if (pendulumRef.current) {
+        pendulumRef.current.style.transform = `rotate(${deg.toFixed(3)}deg)`;
+      }
+    };
+
+    const stepSpring = (now: number) => {
+      const dt = Math.min(0.032, Math.max(0.004, (now - lastFrameTime) / 1000));
+      lastFrameTime = now;
+
+      scrollVelocity *= Math.pow(0.04, dt);
+
+      const targetAngle = Math.max(
+        -MAX_SWING_DEG,
+        Math.min(MAX_SWING_DEG, -scrollVelocity * 0.003)
+      );
+
+      const stiffness = 135;
+      const damping = 15;
+      const acceleration = -stiffness * (angle - targetAngle) - damping * angularVelocity;
+      angularVelocity += acceleration * dt;
+      angle = Math.max(-MAX_SWING_DEG, Math.min(MAX_SWING_DEG, angle + angularVelocity * dt));
+
+      applyTransform(angle);
+
+      const settled =
+        Math.abs(angle) < 0.03 &&
+        Math.abs(angularVelocity) < 0.05 &&
+        Math.abs(scrollVelocity) < 4;
+
+      if (!settled) {
+        rafId = requestAnimationFrame(stepSpring);
+      } else {
+        angle = 0;
+        angularVelocity = 0;
+        applyTransform(0);
+        rafId = null;
+      }
+    };
+
+    const onScroll = () => {
+      const docked = checkDock();
+      const now = performance.now();
+      const dt = Math.max(8, now - lastScrollTime) / 1000;
+      const dy = window.scrollY - lastScrollY;
+      lastScrollY = window.scrollY;
+      lastScrollTime = now;
+
+      if (!docked || reducedMotion) {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        angle = 0;
+        angularVelocity = 0;
+        applyTransform(0);
+        return;
+      }
+
+      const instantVelocity = Math.max(-2400, Math.min(2400, dy / dt));
+      scrollVelocity = scrollVelocity * 0.45 + instantVelocity * 0.55;
+
+      if (rafId === null) {
+        lastFrameTime = now;
+        rafId = requestAnimationFrame(stepSpring);
+      }
+    };
+
+    const onResize = () => {
+      const docked = checkDock();
+      if (!docked) {
+        angle = 0;
+        angularVelocity = 0;
+        applyTransform(0);
+      }
+    };
+
+    checkDock();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onResize, { passive: true });
+
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [enableDocking, reducedMotion]);
+
+  // Apply 2D drag transform & elastic lanyard stretch directly to DOM (60fps)
+  const applyDragTransform = useCallback((x: number, y: number) => {
+    const rot = Math.max(-14, Math.min(14, -x * 0.11));
+    if (dragLayerRef.current) {
+      dragLayerRef.current.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) rotate(${rot.toFixed(2)}deg)`;
+    }
+    if (strapRef.current) {
+      const stretch = 1 + Math.max(0, y) / 72;
+      strapRef.current.style.transform = `scaleY(${stretch.toFixed(3)})`;
+    }
+  }, []);
+
+  // Release spring-back physics with realistic overshoot
+  const startSpringBack = useCallback(() => {
+    const phys = dragPhysRef.current;
+    if (phys.rafId !== null) cancelAnimationFrame(phys.rafId);
+
+    if (reducedMotion) {
+      phys.x = 0;
+      phys.y = 0;
+      phys.vx = 0;
+      phys.vy = 0;
+      applyDragTransform(0, 0);
+      return;
+    }
+
+    phys.lastFrame = performance.now();
+    const stiffness = 195;
+    const damping = 11.5; // underdamped for realistic lanyard overshoot
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.032, Math.max(0.004, (now - phys.lastFrame) / 1000));
+      phys.lastFrame = now;
+
+      const ax = -stiffness * phys.x - damping * phys.vx;
+      const ay = -stiffness * phys.y - damping * phys.vy;
+      phys.vx += ax * dt;
+      phys.vy += ay * dt;
+      phys.x += phys.vx * dt;
+      phys.y += phys.vy * dt;
+
+      applyDragTransform(phys.x, phys.y);
+
+      const settled =
+        Math.abs(phys.x) < 0.2 &&
+        Math.abs(phys.y) < 0.2 &&
+        Math.abs(phys.vx) < 1.2 &&
+        Math.abs(phys.vy) < 1.2;
+
+      if (!settled) {
+        phys.rafId = requestAnimationFrame(tick);
+      } else {
+        phys.x = 0;
+        phys.y = 0;
+        phys.vx = 0;
+        phys.vy = 0;
+        applyDragTransform(0, 0);
+        phys.rafId = null;
+      }
+    };
+
+    phys.rafId = requestAnimationFrame(tick);
+  }, [applyDragTransform, reducedMotion]);
+
+  const scrollToContact = useCallback(
+    (e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      const el = document.getElementById("contact");
+      if (el) {
+        el.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
+      }
+    },
+    [reducedMotion]
+  );
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Allow buttons & links inside the card to handle their own clicks
+    if ((e.target as HTMLElement).closest("button, a")) return;
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+
+    const phys = dragPhysRef.current;
+    if (phys.rafId !== null) {
+      cancelAnimationFrame(phys.rafId);
+      phys.rafId = null;
+    }
+
+    phys.pointerId = e.pointerId;
+    phys.active = true;
+    phys.moved = false;
+    phys.startX = e.clientX;
+    phys.startY = e.clientY;
+    phys.lastX = e.clientX;
+    phys.lastY = e.clientY;
+    phys.lastTime = performance.now();
+    phys.vx = 0;
+    phys.vy = 0;
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if synthetic event
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const phys = dragPhysRef.current;
+
+    if (phys.active && phys.pointerId === e.pointerId) {
+      const scaleFactor = isDocked ? DOCK_SCALE : 1;
+      const rawDx = (e.clientX - phys.startX) / scaleFactor;
+      const rawDy = (e.clientY - phys.startY) / scaleFactor;
+
+      if (!phys.moved && Math.hypot(rawDx, rawDy) >= 6) {
+        phys.moved = true;
+        setIsDragging(true);
+      }
+
+      if (phys.moved) {
+        const now = performance.now();
+        const dt = Math.max(8, now - phys.lastTime) / 1000;
+        const stepDx = (e.clientX - phys.lastX) / scaleFactor;
+        const stepDy = (e.clientY - phys.lastY) / scaleFactor;
+        phys.vx = Math.max(-1800, Math.min(1800, stepDx / dt));
+        phys.vy = Math.max(-1800, Math.min(1800, stepDy / dt));
+        phys.lastX = e.clientX;
+        phys.lastY = e.clientY;
+        phys.lastTime = now;
+
+        phys.x = softClamp(rawDx, 150);
+        phys.y = rawDy >= 0 ? softClamp(rawDy, 185) : softClamp(rawDy, 60);
+        applyDragTransform(phys.x, phys.y);
+
+        if (phys.y >= UNCLIP_PULL_PX) {
+          setPullCue("ready");
+        } else if (phys.y >= 46) {
+          setPullCue("pulling");
+        } else {
+          setPullCue("idle");
+        }
+      }
+      return;
+    }
+
+    // Subtle 3D tilt toward cursor (max 8 deg) + moving glossy laminate highlight
+    if (reducedMotion || !cardRef.current || e.pointerType !== "mouse") return;
+    const rect = cardRef.current.getBoundingClientRect();
+    const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const relY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    const strength = isDocked ? 5 : MAX_TILT_DEG;
+
+    setRotate({
+      x: (0.5 - relY) * 2 * strength,
+      y: (relX - 0.5) * 2 * strength,
+    });
+    setGlare({
+      x: Math.round(relX * 100),
+      y: Math.round(relY * 100),
+      active: true,
+    });
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const phys = dragPhysRef.current;
+    if (!phys.active || phys.pointerId !== e.pointerId) return;
+
+    phys.active = false;
+    phys.pointerId = -1;
+    setIsDragging(false);
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+
+    if (phys.moved) {
+      const didUnclip = phys.y >= UNCLIP_PULL_PX;
+      if (didUnclip) {
+        if (soundEnabled) playUnclipSnapSound();
+        setPullCue("unclipped");
+        scrollToContact();
+        setTimeout(() => setPullCue("idle"), 1100);
+      } else {
+        setPullCue("idle");
+      }
+      startSpringBack();
+    }
+  };
+
+  const toggleFlip = useCallback(() => {
     setIsFlipping(true);
     setIsFlipped((prev) => !prev);
-    setTimeout(() => setIsFlipping(false), 850);
-  };
+    setTimeout(() => setIsFlipping(false), reducedMotion ? 160 : 820);
+  }, [reducedMotion]);
 
-  // Desktop mouse parallax with damping
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
+  // Hidden testing shortcut: Shift+click resets collected passport stamps
+  const handleCardClick = useCallback(
+    (e: React.MouseEvent) => {
+      if (e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        resetStamps();
+        setDockToast(null);
+      }
+    },
+    [resetStamps]
+  );
 
-    const rotateX = ((y - centerY) / centerY) * -10;
-    const rotateY = ((x - centerX) / centerX) * 10;
-
-    setRotate({ x: rotateX, y: rotateY });
-  };
+  // Double-click flips the card cleanly (doesn't interfere with drag)
+  const handleCardDoubleClick = useCallback(
+    (e: React.MouseEvent) => {
+      if ((e.target as HTMLElement).closest("button, a")) return;
+      e.preventDefault();
+      toggleFlip();
+    },
+    [toggleFlip]
+  );
 
   const handleMouseEnter = () => setIsHovered(true);
 
   const handleMouseLeave = () => {
     setIsHovered(false);
     setRotate({ x: 0, y: 0 });
+    setGlare((prev) => ({ ...prev, active: false }));
   };
 
-  // Passive gentle floating motion
-  const [idleOffset, setIdleOffset] = useState(0);
-  useEffect(() => {
-    let frame: number;
-    let startTime: number | null = null;
-
-    const animate = (time: number) => {
-      if (!startTime) startTime = time;
-      const elapsed = (time - startTime) / 1000;
-      setIdleOffset(Math.sin(elapsed * 1.6) * 4);
-      frame = requestAnimationFrame(animate);
-    };
-
-    frame = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  const copyToClipboard = async (text: string, type: "email" | "phone", e: React.MouseEvent) => {
+  const copyEmail = async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(SITE_CONFIG.email);
       }
-      if (type === "email") {
-        setCopiedEmail(true);
-        setTimeout(() => setCopiedEmail(false), 2200);
-      } else {
-        setCopiedPhone(true);
-        setTimeout(() => setCopiedPhone(false), 2200);
-      }
+      setCopiedEmail(true);
+      setTimeout(() => setCopiedEmail(false), 1500);
     } catch {
       // fallback
     }
   };
 
-  const email = "richardsdakarapu19@gmail.com";
-  const phone = "+91 6281967780";
-  const github = "https://github.com/richards1928";
-  const location = "Hyderabad, India";
+  const vcardFullUrl = `${SITE_CONFIG.siteUrl.replace(/\/$/, "")}${SITE_CONFIG.vcardPath}`;
+  const graphWeeks = githubGraph?.weeks ?? [
+    [0, 1, 2, 1, 0, 2, 1],
+    [1, 2, 3, 2, 1, 0, 1],
+    [0, 1, 1, 3, 2, 1, 0],
+    [2, 3, 2, 1, 2, 1, 0],
+    [1, 0, 2, 4, 3, 2, 1],
+    [0, 2, 3, 2, 1, 1, 0],
+    [1, 2, 4, 3, 2, 0, 1],
+    [2, 1, 2, 3, 4, 2, 1],
+    [1, 3, 2, 1, 2, 1, 0],
+    [0, 2, 3, 4, 3, 2, 1],
+    [2, 3, 2, 2, 3, 1, 1],
+    [1, 2, 4, 3, 2, 2, 1],
+  ];
 
   return (
-    <div className={`relative flex flex-col items-center select-none ${className}`}>
-      {/* Hanging Lanyard String & Metal Swivel Snap Clip in Burgundy & Espresso */}
-      {showLanyard && (
-        <div className="flex flex-col items-center pointer-events-none z-20 -mb-2">
-          {/* Lanyard Fabric Strap */}
+    <>
+      {/* Desktop Docked Stamp Toast + Flying Stamp Icon (>= 1280px when docked) */}
+      {isDocked && dockToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="dock-stamp-toast"
+          className="hidden xl:flex fixed top-[104px] right-[188px] z-40 pointer-events-none items-center gap-3 pl-2.5 pr-4 py-2 rounded-2xl bg-[var(--badge-bg)] border border-[var(--accent-primary)]/45 shadow-[0_14px_34px_rgba(0,0,0,0.22)] animate-fade-in"
+        >
           <div
-            className="w-4 h-14 sm:h-16 bg-gradient-to-b from-[#51202F] via-[#29251F] to-[#51202F] shadow-sm relative overflow-hidden"
-            style={{
-              clipPath: "polygon(15% 0%, 85% 0%, 100% 100%, 0% 100%)",
-            }}
+            data-testid="flying-stamp-icon"
+            className={`w-11 h-11 rounded-xl bg-[var(--surface-canvas)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 ${dockToast.phase === "fly" && !reducedMotion ? "animate-stamp-fly" : ""
+              }`}
           >
-            <div className="absolute inset-0 bg-[radial-gradient(#EAE2D6_1px,transparent_1px)] [background-size:3px_3px] opacity-20" />
-            <div className="w-0.5 h-full bg-[#722F42] mx-auto opacity-70" />
+            <PassportStampSvg id={dockToast.stamp.id} className="w-10 h-10" />
           </div>
-
-          {/* Metal Swivel Trigger Snap Clip */}
-          <div className="w-7 h-7 flex flex-col items-center -mt-1">
-            <div className="w-4 h-2.5 rounded-full border-2 border-[#A8A29E] bg-gradient-to-b from-[#D6D3D1] to-[#78716C] shadow-sm" />
-            <div className="w-3 h-3.5 bg-gradient-to-r from-[#D6D3D1] via-[#E7E5E4] to-[#A8A29E] rounded-xs -mt-0.5 shadow-sm border border-[#78716C]/40" />
-            <div className="w-4 h-2 bg-gradient-to-b from-[#78716C] to-[#51202F] rounded-b-md shadow-xs" />
+          <div className="text-left leading-tight">
+            <p className="text-xs font-mono uppercase tracking-wider text-[var(--accent-primary)] font-semibold">
+              Stamp collected
+            </p>
+            <p className="text-sm font-sans font-medium text-[var(--ink-primary)] whitespace-nowrap tabular-nums">
+              {dockToast.stamp.label} · {dockToast.stamp.count}/{totalStamps}
+            </p>
           </div>
         </div>
       )}
 
-      {/* 
-        CANONICAL 3D CARD STRUCTURE:
-        1. Parent container with explicit perspective
-        2. Inner card container with transform-style: preserve-3d, rotated by flip state
-        3. Front Face with backface-visibility: hidden and translateZ(1px)
-        4. Back Face with backface-visibility: hidden, rotateY(180deg) and translateZ(1px)
-      */}
       <div
-        style={{
-          perspective: "1200px",
-          WebkitPerspective: "1200px",
-        }}
-        className="relative"
+        data-testid="identity-badge-dock-shell"
+        data-docked={isDocked ? "true" : "false"}
+        className={
+          isDocked
+            ? "fixed top-[84px] right-[28px] z-40 pointer-events-auto transition-opacity duration-300 opacity-100"
+            : `relative flex flex-col items-center select-none transition-opacity duration-300 ${
+                hideWhenInHero ? "opacity-0 pointer-events-none" : "opacity-100"
+              } ${className}`
+        }
       >
-        {/* Dynamic Subtle Burgundy Ambient Drop Shadow */}
+        {/* Scale wrapper: 100% in hero, 45% when docked on right rail */}
         <div
           style={{
-            transform: `translate(${rotate.y * 1.2}px, ${Math.abs(rotate.x) + 20}px)`,
-            opacity: isHovered ? 0.35 : 0.22,
+            transform: isDocked ? `scale(${DOCK_SCALE})` : "scale(1)",
+            transformOrigin: isDocked ? "top right" : "top center",
+            transition: reducedMotion
+              ? "none"
+              : "transform 420ms cubic-bezier(0.16, 1, 0.3, 1)",
           }}
-          className="absolute inset-x-4 -bottom-4 h-12 bg-[#51202F] blur-xl rounded-full transition-all duration-300 pointer-events-none"
-        />
-
-        {/* 2. Inner Rotating Card with preserve-3d */}
-        <div
-          ref={cardRef}
-          data-testid="identity-card-3d"
-          data-flipped={isFlipped ? "true" : "false"}
-          onMouseMove={handleMouseMove}
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
-          onClick={toggleFlip}
-          style={{
-            transformStyle: "preserve-3d",
-            WebkitTransformStyle: "preserve-3d",
-            transform: `rotateX(${rotate.x}deg) rotateY(${rotate.y + (isFlipped ? 180 : 0)}deg) translateY(${idleOffset}px)`,
-            WebkitTransform: `rotateX(${rotate.x}deg) rotateY(${rotate.y + (isFlipped ? 180 : 0)}deg) translateY(${idleOffset}px)`,
-            transition: isFlipping
-              ? "transform 800ms cubic-bezier(0.16, 1, 0.3, 1)"
-              : isHovered
-              ? "transform 150ms ease-out"
-              : "transform 800ms cubic-bezier(0.16, 1, 0.3, 1)",
-          }}
-          className="w-[300px] min-[380px]:w-[320px] sm:w-[340px] h-[480px] sm:h-[500px] relative cursor-pointer group active:scale-[0.985]"
+          className="flex flex-col items-center select-none"
         >
-          {/* =========================================================================
-              3. FRONT FACE (Authentic Photo + Minimal Burgundy ID Layout)
-              ========================================================================= */}
+          {/* Swinging Lanyard Pendulum Pivot (driven at 60fps by spring physics, clamped to +-6deg) */}
           <div
-            data-testid="card-front"
+            ref={pendulumRef}
+            data-testid="badge-pendulum"
             style={{
-              backfaceVisibility: "hidden",
-              WebkitBackfaceVisibility: "hidden",
-              transform: "rotateY(0deg) translateZ(1px)",
-              WebkitTransform: "rotateY(0deg) translateZ(1px)",
-              transformStyle: "preserve-3d",
+              transformOrigin: "top center",
+              willChange: isDocked && !reducedMotion ? "transform" : "auto",
             }}
-            className="absolute inset-0 w-full h-full rounded-[24px] bg-[#FFFCF7] border border-[#DDD4C8] shadow-tactile-deep p-4 sm:p-5 flex flex-col justify-between overflow-hidden select-none"
+            className="flex flex-col items-center"
           >
-            {/* Lanyard Slot Cutout */}
-            <div className="w-12 h-2 mx-auto -mt-0.5 mb-2 rounded-full border border-[#DDD4C8] bg-[#EAE2D6] flex items-center justify-center shrink-0">
-              <div className="w-6 h-0.5 rounded-full bg-[#29251F]/30" />
-            </div>
-
-            {/* Badge Top Header: RD Monogram & PASS 2026 */}
-            <div className="flex items-center justify-between pb-2 border-b border-[#DDD4C8]/80 shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-full bg-[#722F42] text-[#FFFCF7] flex items-center justify-center font-serif text-[11px] font-semibold tracking-tight shadow-2xs">
-                  RD
-                </div>
-                <span className="font-serif text-sm tracking-wider font-semibold text-[#29251F]">
-                  RICHARDS DAKARAPU
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 text-[10px] font-mono tracking-widest text-[#722F42] uppercase font-semibold">
-                <span>PASS 2026</span>
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#722F42]" />
-              </div>
-            </div>
-
-            {/* Authentic Photograph Container */}
-            <div className="relative my-2 w-full h-[230px] sm:h-[245px] rounded-xl overflow-hidden border border-[#DDD4C8] bg-[#EAE2D6] shadow-inner group-hover:scale-[1.01] transition-transform shrink-0">
-              <Image
-                src="/images/richards-profile.jpg"
-                alt="Richards Dakarapu - Personal Developer Identity"
-                fill
-                priority
-                sizes="(max-width: 640px) 320px, 340px"
-                className="object-cover object-[center_18%]"
-              />
-              {/* Subtle Burgundy Badge Tag on Photo */}
-              <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded-sm bg-[#51202F]/90 backdrop-blur-xs text-[#FFFCF7] border border-[#A66B78]/40 shadow-xs">
-                <span className="text-[9px] font-mono tracking-wider font-medium uppercase">
-                  HYDERABAD, IN
-                </span>
-              </div>
-            </div>
-
-            {/* Identity Details */}
-            <div className="space-y-0.5 text-center shrink-0">
-              <h3 className="font-serif text-xl sm:text-2xl font-normal text-[#29251F] leading-tight tracking-tight uppercase">
-                RICHARDS DAKARAPU
-              </h3>
-              <p className="text-[11px] font-mono font-semibold text-[#722F42] uppercase tracking-widest">
-                FULL-STACK DEVELOPER
-              </p>
-              <p className="text-[10px] font-mono tracking-widest uppercase text-[#6E655B]">
-                HYDERABAD, INDIA
-              </p>
-            </div>
-
-            {/* Bottom Footer: Status & "FLIP CARD" Button */}
-            <div className="pt-2 border-t border-[#DDD4C8]/80 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EAE2D6]/80 text-[10px] font-sans text-[#29251F] border border-[#DDD4C8]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#722F42] animate-pulse" />
-                <span>Available for work</span>
-              </div>
-
-              <button
-                type="button"
-                data-testid="flip-button-front"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleFlip();
-                }}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#722F42] text-[#FFFCF7] text-[10px] font-mono tracking-wider uppercase shadow-xs hover:bg-[#51202F] active:bg-[#51202F] transition-colors cursor-pointer"
-              >
-                <span>FLIP CARD</span>
-                <span className="text-xs">↺</span>
-              </button>
-            </div>
-          </div>
-
-          {/* =========================================================================
-              4. BACK FACE (Prominent Contact Details in Warm Ivory + Burgundy)
-              ========================================================================= */}
-          <div
-            data-testid="card-back"
-            style={{
-              backfaceVisibility: "hidden",
-              WebkitBackfaceVisibility: "hidden",
-              transform: "rotateY(180deg) translateZ(1px)",
-              WebkitTransform: "rotateY(180deg) translateZ(1px)",
-              transformStyle: "preserve-3d",
-            }}
-            className="absolute inset-0 w-full h-full rounded-[24px] bg-[#FFFCF7] border border-[#DDD4C8] shadow-tactile-deep p-4 sm:p-5 flex flex-col justify-between overflow-hidden select-none"
-          >
-            {/* Lanyard Slot Cutout */}
-            <div className="w-12 h-2 mx-auto -mt-0.5 mb-2 rounded-full border border-[#DDD4C8] bg-[#EAE2D6] flex items-center justify-center shrink-0">
-              <div className="w-6 h-0.5 rounded-full bg-[#29251F]/30" />
-            </div>
-
-            {/* Back Header: RD Monogram & BACK OF CARD label */}
-            <div className="pb-2 border-b border-[#DDD4C8]/80 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-full bg-[#722F42] text-[#FFFCF7] flex items-center justify-center font-serif text-xs font-semibold shadow-xs">
-                  RD
-                </div>
-                <div>
-                  <h4 className="font-serif text-sm font-semibold text-[#29251F] tracking-tight leading-none">
-                    Richards Dakarapu
-                  </h4>
-                  <p className="text-[9px] font-mono uppercase tracking-widest text-[#722F42] font-medium mt-0.5">
-                    BACK OF CARD · DIGITAL BUSINESS CARD
-                  </p>
-                </div>
-              </div>
-              <div className="px-2 py-0.5 rounded-full bg-[#EAE2D6] border border-[#DDD4C8] text-[9px] font-mono font-medium text-[#29251F]">
-                HYDERABAD
-              </div>
-            </div>
-
-            {/* Three Contact Rows: EMAIL, PHONE, GITHUB */}
-            <div className="space-y-2.5 my-auto">
-              {/* 01 — EMAIL */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="group/row p-2.5 rounded-xl bg-[#F5F0E8]/90 border border-[#DDD4C8] hover:border-[#722F42] hover:bg-[#F5F0E8] transition-all duration-200"
-              >
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-[#6E655B] mb-1">
-                  <span className="flex items-center gap-1.5 font-semibold text-[#29251F]">
-                    <span className="text-[#722F42]">01</span>
-                    <span>EMAIL</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => copyToClipboard(email, "email", e)}
-                    className="px-2 py-0.5 rounded bg-[#29251F] text-[#FFFCF7] text-[9px] uppercase font-mono hover:bg-[#722F42] transition-colors cursor-pointer"
-                  >
-                    {copiedEmail ? "Copied!" : "Copy"}
-                  </button>
-                </div>
-                <a
-                  href={`mailto:${email}`}
-                  data-testid="email-link"
-                  onClick={(e) => e.stopPropagation()}
-                  className="flex items-center gap-2 text-xs font-mono text-[#29251F] hover:text-[#722F42] transition-colors truncate"
+            {/* Thunk feedback wrapper */}
+            <div
+              key={badgeThunkKey}
+              className={`flex flex-col items-center ${badgeThunkKey > 0 && isDocked && !reducedMotion ? "animate-badge-thunk" : ""
+                }`}
+            >
+              {/* Hanging Lanyard Strap (stretches elastically when badge is pulled) */}
+              {showLanyard && (
+                <div
+                  className="flex flex-col items-center pointer-events-none z-20 -mb-2"
+                  aria-hidden="true"
                 >
-                  <svg
-                    className="w-4 h-4 text-[#722F42] shrink-0"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
+                  <div
+                    ref={strapRef}
+                    style={{
+                      transformOrigin: "top center",
+                      clipPath: "polygon(15% 0%, 85% 0%, 100% 100%, 0% 100%)",
+                    }}
+                    className="w-4 h-10 sm:h-12 bg-gradient-to-b from-[#51202F] via-[#29251F] to-[#51202F] shadow-sm relative overflow-hidden"
                   >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={1.8}
-                      d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                    />
-                  </svg>
-                  <span className="truncate font-medium">{email}</span>
-                </a>
-              </div>
-
-              {/* 02 — PHONE */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="group/row p-2.5 rounded-xl bg-[#F5F0E8]/90 border border-[#DDD4C8] hover:border-[#722F42] hover:bg-[#F5F0E8] transition-all duration-200"
-              >
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-[#6E655B] mb-1">
-                  <span className="flex items-center gap-1.5 font-semibold text-[#29251F]">
-                    <span className="text-[#722F42]">02</span>
-                    <span>PHONE</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => copyToClipboard(phone, "phone", e)}
-                    className="px-2 py-0.5 rounded bg-[#29251F] text-[#FFFCF7] text-[9px] uppercase font-mono hover:bg-[#722F42] transition-colors cursor-pointer"
-                  >
-                    {copiedPhone ? "Copied!" : "Copy"}
-                  </button>
-                </div>
-                <a
-                  href={`tel:${phone.replace(/\s+/g, "")}`}
-                  data-testid="phone-link"
-                  onClick={(e) => e.stopPropagation()}
-                  className="flex items-center gap-2 text-xs font-mono text-[#29251F] hover:text-[#722F42] transition-colors"
-                >
-                  <svg
-                    className="w-4 h-4 text-[#722F42] shrink-0"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={1.8}
-                      d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"
-                    />
-                  </svg>
-                  <span className="font-medium">{phone}</span>
-                </a>
-              </div>
-
-              {/* 03 — GITHUB */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="group/row p-2.5 rounded-xl bg-[#F5F0E8]/90 border border-[#DDD4C8] hover:border-[#722F42] hover:bg-[#F5F0E8] transition-all duration-200"
-              >
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-[#6E655B] mb-1">
-                  <span className="flex items-center gap-1.5 font-semibold text-[#29251F]">
-                    <span className="text-[#722F42]">03</span>
-                    <span>GITHUB</span>
-                  </span>
-                  <span className="text-[9px] font-mono text-[#722F42] font-semibold">PROFILE</span>
-                </div>
-                <a
-                  href={github}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="github-link"
-                  onClick={(e) => e.stopPropagation()}
-                  className="flex items-center justify-between gap-2 text-xs font-mono text-[#29251F] hover:text-[#722F42] transition-colors"
-                >
-                  <div className="flex items-center gap-2 truncate">
-                    <svg
-                      className="w-4 h-4 text-[#722F42] shrink-0"
-                      fill="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        fillRule="evenodd"
-                        clipRule="evenodd"
-                        d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
-                      />
-                    </svg>
-                    <span className="font-medium">richards1928</span>
+                    <div className="absolute inset-0 bg-[radial-gradient(#EAE2D6_1px,transparent_1px)] [background-size:3px_3px] opacity-20" />
+                    <div className="w-0.5 h-full bg-[#722F42] mx-auto opacity-70" />
                   </div>
-                  <span className="text-xs text-[#722F42]">↗</span>
-                </a>
-              </div>
-            </div>
 
-            {/* Location & Academic Note */}
-            <div className="px-2.5 py-1.5 rounded-lg bg-[#EAE2D6]/70 border border-[#DDD4C8] flex items-center justify-between text-[10px] font-mono text-[#6E655B] shrink-0">
-              <div className="flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#722F42]" />
-                <span className="text-[#29251F] font-medium">{location}</span>
-              </div>
-              <span className="text-[#722F42] font-semibold">B.Tech CSM · 8.56 CGPA</span>
-            </div>
+                  <div className="w-7 h-7 flex flex-col items-center -mt-1">
+                    <div className="w-4 h-2.5 rounded-full border-2 border-[#A8A29E] bg-gradient-to-b from-[#D6D3D1] to-[#78716C] shadow-sm" />
+                    <div className="w-3 h-3.5 bg-gradient-to-r from-[#D6D3D1] via-[#E7E5E4] to-[#A8A29E] rounded-xs -mt-0.5 shadow-sm border border-[#78716C]/40" />
+                    <div className="w-4 h-2 bg-gradient-to-b from-[#78716C] to-[#51202F] rounded-b-md shadow-xs" />
+                  </div>
+                </div>
+              )}
 
-            {/* Bottom Footer: "FLIP CARD" Return Button */}
-            <div className="pt-2 border-t border-[#DDD4C8]/80 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#6E655B]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#722F42]" />
-                <span>Click to return</span>
-              </div>
-
-              <button
-                type="button"
-                data-testid="flip-button-back"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleFlip();
+              {/* 2D Physical Drag & Spring-Overshoot Layer */}
+              <div
+                ref={dragLayerRef}
+                data-testid="badge-drag-layer"
+                style={{
+                  transformOrigin: "top center",
+                  willChange: isDragging ? "transform" : "auto",
                 }}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#722F42] text-[#FFFCF7] text-[10px] font-mono tracking-wider uppercase shadow-xs hover:bg-[#51202F] active:bg-[#51202F] transition-colors cursor-pointer"
+                className="relative flex flex-col items-center"
               >
-                <span>FLIP CARD</span>
-                <span className="text-xs">↻</span>
-              </button>
+                {/* Pull-down unclip cue pill */}
+                {pullCue !== "idle" && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    data-testid="badge-pull-cue"
+                    className={`absolute -top-9 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full text-xs font-mono uppercase tracking-wider whitespace-nowrap shadow-md ${pullCue === "ready" || pullCue === "unclipped"
+                      ? "bg-[#722F42] text-[#FFFCF7]"
+                      : "bg-[#29251F] text-[#FFFCF7]"
+                      }`}
+                  >
+                    {pullCue === "unclipped"
+                      ? "Unclipped → Contact"
+                      : pullCue === "ready"
+                        ? "Release to unclip!"
+                        : "Pull down to unclip"}
+                  </div>
+                )}
+
+                {/* 3D Perspective Card Container */}
+                <div
+                  style={{
+                    perspective: "1200px",
+                    WebkitPerspective: "1200px",
+                  }}
+                  className="relative"
+                >
+                  {/* Ambient Drop Shadow */}
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      transform: `translate(${rotate.y * 1.2}px, ${Math.abs(rotate.x) + 20}px)`,
+                      opacity: isComplete ? 0.45 : isHovered || isDragging ? 0.36 : 0.22,
+                    }}
+                    className={`absolute inset-x-4 -bottom-4 h-12 blur-xl rounded-full transition-all duration-300 pointer-events-none ${isComplete ? "bg-[#722F42]" : "bg-[#51202F]"
+                      }`}
+                  />
+
+                  {/* Inner Rotating & Draggable Card */}
+                  <div
+                    ref={cardRef}
+                    data-testid="identity-card-3d"
+                    data-flipped={isFlipped ? "true" : "false"}
+                    data-complete={isComplete ? "true" : "false"}
+                    data-dragging={isDragging ? "true" : "false"}
+                    onPointerDown={handlePointerDown}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={finishDrag}
+                    onPointerCancel={finishDrag}
+                    onMouseEnter={handleMouseEnter}
+                    onMouseLeave={handleMouseLeave}
+                    onClick={handleCardClick}
+                    onDoubleClick={handleCardDoubleClick}
+                    style={{
+                      touchAction: "none",
+                      transformStyle: "preserve-3d",
+                      WebkitTransformStyle: "preserve-3d",
+                      transform: reducedMotion
+                        ? `rotateY(${isFlipped ? 180 : 0}deg)`
+                        : `rotateX(${rotate.x}deg) rotateY(${rotate.y + (isFlipped ? 180 : 0)}deg)`,
+                      WebkitTransform: reducedMotion
+                        ? `rotateY(${isFlipped ? 180 : 0}deg)`
+                        : `rotateX(${rotate.x}deg) rotateY(${rotate.y + (isFlipped ? 180 : 0)}deg)`,
+                      transition: reducedMotion
+                        ? "transform 150ms ease-out"
+                        : isFlipping
+                          ? "transform 780ms cubic-bezier(0.16, 1, 0.3, 1)"
+                          : isHovered
+                            ? "transform 120ms ease-out"
+                            : "transform 650ms cubic-bezier(0.16, 1, 0.3, 1)",
+                    }}
+                    className={`w-[295px] min-[380px]:w-[310px] sm:w-[320px] h-[476px] sm:h-[488px] relative group ${isDragging ? "cursor-grabbing" : "cursor-grab"
+                      }`}
+                  >
+                    {/* =========================================================================
+                        FRONT FACE
+                        ========================================================================= */}
+                    <div
+                      data-testid="card-front"
+                      aria-hidden={isFlipped}
+                      style={{
+                        backfaceVisibility: "hidden",
+                        WebkitBackfaceVisibility: "hidden",
+                        transform: "rotateY(0deg) translateZ(1px)",
+                        WebkitTransform: "rotateY(0deg) translateZ(1px)",
+                        transformStyle: "preserve-3d",
+                        boxShadow: isComplete ? undefined : "var(--badge-shadow)",
+                      }}
+                      className={`absolute inset-0 w-full h-full rounded-[24px] bg-[var(--badge-bg)] border p-4 sm:p-5 flex flex-col justify-between overflow-hidden select-none transition-shadow duration-500 ${isComplete
+                        ? "border-[var(--accent-primary)]/70 passport-complete-glow"
+                        : "border-[var(--badge-border)]"
+                        }`}
+                    >
+                      {/* Moving Glossy Laminate Highlight */}
+                      {!reducedMotion && (
+                        <div
+                          aria-hidden="true"
+                          data-testid="laminate-glare-front"
+                          style={{
+                            opacity: glare.active && !isFlipped ? 1 : 0,
+                            background: `radial-gradient(circle at ${glare.x}% ${glare.y}%, var(--badge-glare-core) 0%, var(--badge-glare-mid) 32%, transparent 66%)`,
+                          }}
+                          className="absolute inset-0 rounded-[24px] pointer-events-none transition-opacity duration-200 z-30"
+                        />
+                      )}
+
+                      {/* Lanyard Slot Cutout */}
+                      <div
+                        aria-hidden="true"
+                        className="w-12 h-2 mx-auto -mt-0.5 mb-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-secondary)] flex items-center justify-center shrink-0"
+                      >
+                        <div className="w-6 h-0.5 rounded-full bg-[var(--ink-primary)]/30" />
+                      </div>
+
+                      {/* Badge Top Header + Opt-in Snap Sound Toggle */}
+                      <div className="flex items-center justify-between pb-2 border-b border-[var(--border-subtle)]/80 shrink-0 gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div
+                            aria-hidden="true"
+                            className="w-6 h-6 rounded-full bg-[var(--accent-fill)] text-[#FFFCF7] flex items-center justify-center font-serif text-xs font-semibold tracking-tight shadow-2xs shrink-0"
+                          >
+                            RD
+                          </div>
+                          <span className="font-serif text-sm tracking-wide font-semibold text-[var(--ink-primary)] truncate">
+                            RICHARDS DAKARAPU
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            data-testid="badge-sound-toggle"
+                            tabIndex={isFlipped ? -1 : 0}
+                            aria-pressed={soundEnabled}
+                            aria-label={
+                              soundEnabled
+                                ? "Disable badge unclip snap sound"
+                                : "Enable badge unclip snap sound"
+                            }
+                            title={soundEnabled ? "Snap sound: ON" : "Snap sound: OFF"}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!soundEnabled) playUnclipSnapSound();
+                              toggleSound();
+                            }}
+                            className={`w-6 h-6 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${soundEnabled
+                              ? "bg-[var(--accent-fill)] border-[var(--accent-fill)] text-[#FFFCF7]"
+                              : "bg-[var(--surface-canvas)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+                              }`}
+                          >
+                            {soundEnabled ? (
+                              <svg
+                                viewBox="0 0 24 24"
+                                className="w-3.5 h-3.5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                aria-hidden="true"
+                              >
+                                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                                <path d="M15.54 8.46a5 5 0 010 7.07" />
+                              </svg>
+                            ) : (
+                              <svg
+                                viewBox="0 0 24 24"
+                                className="w-3.5 h-3.5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                aria-hidden="true"
+                              >
+                                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                                <line x1="23" y1="9" x2="17" y2="15" />
+                                <line x1="17" y1="9" x2="23" y2="15" />
+                              </svg>
+                            )}
+                          </button>
+                          <span className="text-xs font-mono tracking-wider text-[var(--accent-primary)] uppercase font-semibold tabular-nums">
+                            2026
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Authentic Photograph Container */}
+                      <div className="relative my-2 w-full h-[206px] sm:h-[214px] rounded-xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--surface-secondary)] shadow-inner shrink-0 pointer-events-none">
+                        <Image
+                          src={richardsProfile}
+                          alt="Richards Dakarapu portrait in Hyderabad"
+                          fill
+                          priority={priority}
+                          placeholder="blur"
+                          draggable={false}
+                          sizes="(max-width: 379px) 268px, (max-width: 639px) 288px, 300px"
+                          className="object-cover object-[center_18%]"
+                        />
+                        <div className="absolute bottom-2 right-2 px-2.5 py-0.5 rounded-sm bg-[#51202F]/95 text-[#FFFCF7] border border-[#A66B78]/40 shadow-xs">
+                          <span className="text-xs font-mono tracking-wider font-medium uppercase">
+                            Hyderabad
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Identity Details */}
+                      <div className="space-y-0.5 text-center shrink-0">
+                        <p className="font-serif text-xl sm:text-2xl font-normal text-[var(--ink-primary)] leading-tight tracking-tight uppercase">
+                          Richards Dakarapu
+                        </p>
+                        <p className="text-xs font-mono font-semibold text-[var(--accent-primary)] uppercase tracking-wider">
+                          Full-Stack Developer
+                        </p>
+                        <p className="text-xs font-mono tracking-wider uppercase text-[var(--ink-secondary)]">
+                          Drag · Toss · Double-click
+                        </p>
+                      </div>
+
+                      {/* Bottom Footer: Passport Stamps Counter / Complete CTA + Flip Button */}
+                      <div className="pt-2 border-t border-[var(--border-subtle)]/80 flex items-center justify-between gap-2 shrink-0">
+                        {isComplete ? (
+                          <button
+                            type="button"
+                            data-testid="pass-complete-cta-front"
+                            tabIndex={isFlipped ? -1 : 0}
+                            onClick={scrollToContact}
+                            className="flex-1 flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--btn-solid-bg)] text-[var(--btn-solid-text)] text-xs font-mono tracking-wider hover:bg-[var(--accent-fill)] hover:text-[#FFFCF7] transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <span>Pass complete → Let&apos;s talk</span>
+                          </button>
+                        ) : (
+                          <span
+                            data-testid="badge-stamp-counter"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--surface-secondary)] text-xs font-mono text-[var(--ink-primary)] border border-[var(--border-subtle)] tabular-nums whitespace-nowrap"
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-[var(--accent-fill)] shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              Stamps {stampCount}/{totalStamps}
+                            </span>
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          data-testid="flip-button-front"
+                          tabIndex={isFlipped ? -1 : 0}
+                          aria-label="Flip identity card to view passport stamps, vCard QR, live time, and GitHub activity"
+                          aria-pressed={isFlipped}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (e.shiftKey) {
+                              resetStamps();
+                              return;
+                            }
+                            toggleFlip();
+                          }}
+                          className={`flex items-center justify-center gap-1 rounded-full bg-[var(--accent-fill)] text-[#FFFCF7] text-xs font-mono tracking-wider uppercase shadow-xs hover:bg-[var(--accent-fill-hover)] active:bg-[var(--accent-fill-hover)] transition-colors cursor-pointer shrink-0 ${isComplete ? "w-8 h-8" : "px-3 py-1.5"
+                            }`}
+                        >
+                          {!isComplete && <span>Flip</span>}
+                          <span aria-hidden="true">↺</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* =========================================================================
+                        BACK FACE (Stamps + Currently Building + vCard QR + Live IST + GitHub Graph)
+                        ========================================================================= */}
+                    <div
+                      data-testid="card-back"
+                      aria-hidden={!isFlipped}
+                      style={{
+                        backfaceVisibility: "hidden",
+                        WebkitBackfaceVisibility: "hidden",
+                        transform: "rotateY(180deg) translateZ(1px)",
+                        WebkitTransform: "rotateY(180deg) translateZ(1px)",
+                        transformStyle: "preserve-3d",
+                        boxShadow: isComplete ? undefined : "var(--badge-shadow)",
+                      }}
+                      className={`absolute inset-0 w-full h-full rounded-[24px] bg-[var(--badge-bg)] border p-3.5 flex flex-col justify-between overflow-hidden select-none transition-shadow duration-500 ${isComplete
+                        ? "border-[var(--accent-primary)]/70 passport-complete-glow"
+                        : "border-[var(--badge-border)]"
+                        }`}
+                    >
+                      {/* Moving Glossy Laminate Highlight (mirrored X on back face) */}
+                      {!reducedMotion && (
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            opacity: glare.active && isFlipped ? 1 : 0,
+                            background: `radial-gradient(circle at ${100 - glare.x}% ${glare.y}%, var(--badge-glare-core) 0%, var(--badge-glare-mid) 32%, transparent 66%)`,
+                          }}
+                          className="absolute inset-0 rounded-[24px] pointer-events-none transition-opacity duration-200 z-30"
+                        />
+                      )}
+
+                      {/* Lanyard Slot Cutout */}
+                      <div
+                        aria-hidden="true"
+                        className="w-10 h-1.5 mx-auto rounded-full border border-[var(--border-subtle)] bg-[var(--surface-secondary)] shrink-0"
+                      />
+
+                      {/* Back Header: Live Hyderabad Time + Stamps Counter */}
+                      <div className="pb-1.5 border-b border-[var(--border-subtle)]/80 flex items-center justify-between shrink-0 gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full bg-[var(--accent-fill)] shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span
+                            data-testid="badge-back-time"
+                            suppressHydrationWarning
+                            className="text-xs font-mono text-[var(--ink-primary)] font-semibold tabular-nums truncate"
+                          >
+                            HYD · {hydTime || "IST"}
+                          </span>
+                        </div>
+                        <span
+                          data-testid="badge-stamp-counter-back"
+                          className="px-2 py-0.5 rounded-full bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-xs font-mono font-semibold text-[var(--accent-primary)] shrink-0 tabular-nums"
+                        >
+                          Stamps {stampCount}/{totalStamps}
+                        </span>
+                      </div>
+
+                      {/* 3x3 Ink-Style SVG Passport Stamps Grid */}
+                      <div
+                        aria-label="Collected portfolio passport stamps"
+                        className="grid grid-cols-3 gap-1.5"
+                      >
+                        {STAMP_CONFIGS.map((cfg) => (
+                          <PassportStampCell
+                            key={cfg.id}
+                            config={cfg}
+                            isStamped={collectedSet.has(cfg.id)}
+                            isFresh={recentStamp?.id === cfg.id}
+                            reducedMotion={reducedMotion}
+                            compact
+                          />
+                        ))}
+                      </div>
+
+                      {/* Currently Building Strip (from src/config/siteConfig.ts) */}
+                      <div
+                        data-testid="badge-currently-building"
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-canvas)] border border-[var(--border-subtle)] shrink-0"
+                      >
+                        <p className="text-xs font-mono text-[var(--ink-secondary)] truncate">
+                          <span className="text-[var(--accent-primary)] font-semibold">Building:</span>{" "}
+                          <span className="text-[var(--ink-primary)]">{SITE_CONFIG.currentlyBuilding}</span>
+                        </p>
+                      </div>
+
+                      {/* Utility Row: Scannable vCard QR Code + Mini GitHub Contribution Graph */}
+                      <div className="grid grid-cols-[74px_minmax(0,1fr)] gap-2.5 items-center pt-1 shrink-0">
+                        {/* QR Code linking to /richards.vcf (keeps high-contrast cream quiet zone for camera scanning) */}
+                        <a
+                          href={SITE_CONFIG.vcardPath}
+                          download="Richards-Dakarapu.vcf"
+                          tabIndex={isFlipped ? 0 : -1}
+                          data-testid="badge-vcard-qr"
+                          aria-label="Download Richards Dakarapu vCard contact file"
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex flex-col items-center p-1 rounded-xl bg-[#FFFCF7] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] transition-colors"
+                        >
+                          <VCardQrCode url={vcardFullUrl} className="w-[62px] h-[62px]" />
+                          <span className="text-[12px] font-mono text-[#722F42] font-semibold leading-none mt-1">
+                            vCard
+                          </span>
+                        </a>
+
+                        {/* Mini GitHub Contribution Graph (12 weeks x 7 days) */}
+                        <div
+                          data-testid="badge-github-graph"
+                          className="p-2 rounded-xl bg-[var(--surface-canvas)] border border-[var(--border-subtle)] space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <a
+                              href={SITE_CONFIG.githubUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              tabIndex={isFlipped ? 0 : -1}
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-xs font-mono text-[var(--ink-primary)] hover:text-[var(--accent-primary)] font-semibold truncate"
+                            >
+                              @{SITE_CONFIG.githubUsername}
+                            </a>
+                            <span className="text-xs font-mono text-[var(--ink-secondary)] tabular-nums shrink-0">
+                              12w
+                            </span>
+                          </div>
+
+                          <div
+                            role="img"
+                            aria-label={`GitHub contribution activity for ${SITE_CONFIG.githubUsername} over the last 12 weeks`}
+                            className="grid grid-cols-12 gap-[2px]"
+                          >
+                            {graphWeeks.map((week, wIdx) => (
+                              <div key={wIdx} className="flex flex-col gap-[2px]">
+                                {week.map((lvl, dIdx) => (
+                                  <span
+                                    key={dIdx}
+                                    style={{
+                                      backgroundColor:
+                                        GRAPH_COLORS[Math.max(0, Math.min(4, lvl))],
+                                    }}
+                                    className="w-full aspect-square rounded-[2px] block"
+                                  />
+                                ))}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Bottom Footer: Complete CTA or Copy Email + Flip Return */}
+                      <div className="pt-1.5 border-t border-[var(--border-subtle)]/80 flex items-center justify-between gap-2 shrink-0 relative">
+                        {copiedEmail && (
+                          <div
+                            role="status"
+                            aria-live="polite"
+                            className="absolute -top-9 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[var(--btn-solid-bg)] text-[var(--btn-solid-text)] text-xs font-mono uppercase tracking-wider shadow-md whitespace-nowrap"
+                          >
+                            Copied
+                          </div>
+                        )}
+
+                        {isComplete ? (
+                          <button
+                            type="button"
+                            data-testid="pass-complete-cta-back"
+                            tabIndex={isFlipped ? 0 : -1}
+                            onClick={scrollToContact}
+                            className="flex-1 flex items-center justify-center px-2.5 py-1.5 rounded-full bg-[var(--btn-solid-bg)] text-[var(--btn-solid-text)] text-xs font-mono tracking-wider hover:bg-[var(--accent-fill)] hover:text-[#FFFCF7] transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            Pass complete → Let&apos;s talk
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            tabIndex={isFlipped ? 0 : -1}
+                            aria-label={`Copy email address ${SITE_CONFIG.email}`}
+                            onClick={copyEmail}
+                            className="px-2.5 py-1 rounded-full bg-[var(--surface-canvas)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--ink-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer truncate"
+                          >
+                            {copiedEmail ? "Copied email" : "Copy email"}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          data-testid="flip-button-back"
+                          tabIndex={isFlipped ? 0 : -1}
+                          aria-label="Flip identity card back to front"
+                          aria-pressed={isFlipped}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (e.shiftKey) {
+                              resetStamps();
+                              return;
+                            }
+                            toggleFlip();
+                          }}
+                          className={`flex items-center justify-center gap-1 rounded-full bg-[var(--accent-fill)] text-[#FFFCF7] text-xs font-mono tracking-wider uppercase shadow-xs hover:bg-[var(--accent-fill-hover)] active:bg-[var(--accent-fill-hover)] transition-colors cursor-pointer shrink-0 ${isComplete ? "w-8 h-8" : "px-3 py-1.5"
+                            }`}
+                        >
+                          {!isComplete && <span>Flip</span>}
+                          <span aria-hidden="true">↻</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

@@ -1,411 +1,424 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useInView } from "@/hooks/useInView";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { projectsData } from "@/data/projects";
+import ProjectMediaFrame from "@/components/ProjectMediaFrame";
+import { usePassport, type StampId } from "@/context/PassportContext";
 
-interface ProjectEditorial {
-  num: string;
-  id: string;
-  businessName: string;
-  category: string;
-  location: string;
-  businessDescription: string;
-  platformDeveloped: string;
-  contribution: string;
-  capabilities?: string[];
-  techStack: string[];
-  liveUrl?: string;
-  linkLabel: string;
-}
-
-const projects: ProjectEditorial[] = [
-  {
-    num: "01",
-    id: "genesis-diagnostic",
-    businessName: "Genesis Diagnostic",
-    category: "Medical Diagnostics",
-    location: "Hafeezpet, Hyderabad",
-    businessDescription:
-      "A clinical pathology laboratory business providing diagnostic testing, genetic screenings, preventive health packages, and comprehensive medical investigations for patients and healthcare providers.",
-    platformDeveloped:
-      "Engineered a dedicated patient-facing digital diagnostic platform and searchable laboratory directory. The platform enables patients to explore diagnostic test profiles, understand preparation protocols, and seamlessly arrange home sample collections or in-clinic appointments with sub-second page performance.",
-    contribution:
-      "Architected the complete responsive web application, designed the patient navigation hierarchy, implemented type-safe test directory search, integrated direct communication workflows, and optimized initial load speeds for low-bandwidth mobile networks.",
-    techStack: ["Next.js (App Router)", "TypeScript", "Tailwind CSS", "Supabase", "Accessible DOM"],
-    liveUrl: "https://genesisdiagnostic.in",
-    linkLabel: "VISIT WEBSITE ↗",
-  },
-  {
-    num: "02",
-    id: "magnus-furniture",
-    businessName: "Magnus Office Furniture",
-    category: "Commercial Furniture",
-    location: "Hyderabad, India",
-    businessDescription:
-      "A commercial office furniture manufacturer delivering ergonomic seating systems, collaborative modular desking, executive suites, acoustic meeting pods, and turnkey corporate interior fit-outs.",
-    platformDeveloped:
-      "Engineered an interactive digital catalogue and spatial 3D workspace presentation. The platform showcases modular furniture collections with fluid category transitions and an interactive 3D WebGL room visualizer that allows corporate clients and architects to inspect furniture pieces and spatial arrangements from any perspective.",
-    contribution:
-      "Built the front-end architecture, integrated Three.js and HTML5 Canvas viewports for interactive 3D model inspection, configured realistic studio lighting in WebGL, designed responsive specification matrices, and established direct commercial inquiry funnels.",
-    techStack: ["Three.js", "WebGL", "React 19", "Tailwind CSS", "Canvas API", "Interactive 3D"],
-    liveUrl: "https://magnusofficefurniture.com",
-    linkLabel: "VISIT WEBSITE ↗",
-  },
-  {
-    num: "03",
-    id: "spoorthis-duckling",
-    businessName: "Spoorthi's The Duckling",
-    category: "Education",
-    location: "Kondapur, Hyderabad",
-    businessDescription:
-      "A progressive early-childhood educational institution focused on foundational learning curricula, cognitive development, sensory exploration, and creative play in a nurturing school environment.",
-    platformDeveloped:
-      "Developed a modern institutional website and digital parent communication portal. The platform provides detailed academic program outlines, admission schedules, interactive enrollment inquiry workflows, and announcements for prospective and current families.",
-    contribution:
-      "Executed the end-to-end visual design and front-end engineering, implemented accessible responsive layouts with zero cumulative layout shifts (CLS), built interactive admissions forms, and structured semantic SEO to enhance local educational discovery.",
-    techStack: ["Next.js", "TypeScript", "Tailwind CSS", "Framer Motion", "Semantic HTML5", "SEO Architecture"],
-    liveUrl: "https://spoorthisduckling.in",
-    linkLabel: "VISIT WEBSITE ↗",
-  },
-  {
-    num: "04",
-    id: "kadak-code",
-    businessName: "KADAK CODE",
-    category: "Digital Development Studio",
-    location: "Hyderabad, India",
-    businessDescription:
-      "A freelance web development venture founded by two friends in Hyderabad. The studio is dedicated to building durable websites and bespoke digital solutions for businesses, startups, and founders across diverse commercial industries.",
-    platformDeveloped:
-      "Operates as a flexible digital engineering studio delivering end-to-end commercial solutions across five core service disciplines: modern business websites, bespoke portfolio platforms, high-conversion e-commerce storefronts, custom web applications, and full-stack software architecture.",
-    contribution:
-      "Co-founder and lead full-stack engineer. Overseeing client technical scoping, system architecture, database schema design, bespoke typographic design direction, component library development, and cloud deployment pipelines.",
-    capabilities: [
-      "Business Websites",
-      "Portfolio Websites",
-      "E-Commerce Platforms",
-      "Custom Web Applications",
-      "Full-Stack Development",
-    ],
-    techStack: ["Full-Stack Architecture", "Next.js", "TypeScript", "PostgreSQL", "Tailwind CSS", "RESTful APIs"],
-    liveUrl: "https://www.instagram.com/kadak.code?utm_source=qr",
-    linkLabel: "VISIT INSTAGRAM ↗",
-  },
-];
+const HEADER_HEIGHT = 80;
+const DESKTOP_MIN_WIDTH = 900;
 
 export default function WorkAnchor() {
   const desktopContainerRef = useRef<HTMLDivElement>(null);
+  const mobileListRef = useRef<HTMLDivElement>(null);
+  const activeIndexRef = useRef(0);
+  const { collectStamp } = usePassport();
+
   const [scrollProgress, setScrollProgress] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isDesktop, setIsDesktop] = useState(false);
-  const [headerRef, headerInView] = useInView<HTMLDivElement>({ threshold: 0.15 });
+  const [reducedMotion, setReducedMotion] = useState(false);
 
-  // Detect desktop viewport (1024px+)
+  const totalProjects = projectsData.length;
+  const maxIndex = totalProjects - 1;
+
+  // Detect >= 900px desktop breakpoint and prefers-reduced-motion
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const checkViewport = () => {
-      const desktop = window.innerWidth >= 1024;
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      setIsDesktop(desktop && !reducedMotion);
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    const updateState = () => {
+      setIsDesktop(window.innerWidth >= DESKTOP_MIN_WIDTH);
+      setReducedMotion(motionQuery.matches);
     };
 
-    checkViewport();
-    window.addEventListener("resize", checkViewport, { passive: true });
-    return () => window.removeEventListener("resize", checkViewport);
+    updateState();
+    window.addEventListener("resize", updateState, { passive: true });
+    motionQuery.addEventListener("change", updateState);
+
+    return () => {
+      window.removeEventListener("resize", updateState);
+      motionQuery.removeEventListener("change", updateState);
+    };
   }, []);
 
-  // Desktop horizontal scroll interpolation
+  // Jump cleanly to any slide index (0..3)
+  const scrollToSlide = useCallback(
+    (idx: number) => {
+      const container = desktopContainerRef.current;
+      if (!container || typeof window === "undefined") return;
+
+      const clampedIdx = Math.max(0, Math.min(maxIndex, idx));
+      const rect = container.getBoundingClientRect();
+      const stickyViewportHeight = Math.max(1, window.innerHeight - HEADER_HEIGHT);
+      const totalScrollable = Math.max(1, rect.height - stickyViewportHeight);
+      const startY = window.scrollY + rect.top - HEADER_HEIGHT;
+      const targetY = startY + (clampedIdx / maxIndex) * totalScrollable;
+
+      window.scrollTo({
+        top: targetY,
+        behavior: reducedMotion ? "auto" : "smooth",
+      });
+    },
+    [maxIndex, reducedMotion]
+  );
+
+  // Horizontal scroll progress driver on >= 900px
   useEffect(() => {
     if (!isDesktop || typeof window === "undefined") return;
 
     let targetProgress = 0;
     let currentProgress = 0;
-    let animId: number;
+    let animId: number | null = null;
 
-    const updateScroll = () => {
+    const computeTarget = () => {
       const container = desktopContainerRef.current;
       if (!container) return;
 
       const rect = container.getBoundingClientRect();
-      const windowHeight = window.innerHeight;
-      const totalScrollable = rect.height - windowHeight;
+      const stickyViewportHeight = Math.max(1, window.innerHeight - HEADER_HEIGHT);
+      const totalScrollable = rect.height - stickyViewportHeight;
 
       if (totalScrollable > 0) {
-        const scrolled = -rect.top;
-        const raw = scrolled / totalScrollable;
-        targetProgress = Math.max(0, Math.min(1, raw));
+        const scrolled = HEADER_HEIGHT - rect.top;
+        targetProgress = Math.max(0, Math.min(1, scrolled / totalScrollable));
+      } else {
+        targetProgress = 0;
       }
     };
 
-    const renderLoop = () => {
-      // Smooth lerp (0.12 damping factor)
-      currentProgress += (targetProgress - currentProgress) * 0.14;
+    const tick = () => {
+      if (reducedMotion) {
+        currentProgress = targetProgress;
+      } else {
+        const diff = targetProgress - currentProgress;
+        currentProgress = Math.abs(diff) < 0.0005 ? targetProgress : currentProgress + diff * 0.16;
+      }
+
       setScrollProgress(currentProgress);
 
-      // Determine active slide index (0 to 3)
-      const index = Math.min(3, Math.max(0, Math.round(currentProgress * 3)));
-      setActiveIndex(index);
+      const nextIndex = Math.min(maxIndex, Math.max(0, Math.round(currentProgress * maxIndex)));
+      if (nextIndex !== activeIndexRef.current) {
+        activeIndexRef.current = nextIndex;
+        setActiveIndex(nextIndex);
+      }
 
-      animId = requestAnimationFrame(renderLoop);
+      if (!reducedMotion && Math.abs(targetProgress - currentProgress) >= 0.0005) {
+        animId = requestAnimationFrame(tick);
+      } else {
+        animId = null;
+      }
     };
 
-    window.addEventListener("scroll", updateScroll, { passive: true });
-    updateScroll();
-    animId = requestAnimationFrame(renderLoop);
+    const onScrollOrResize = () => {
+      computeTarget();
+      if (animId === null) {
+        animId = requestAnimationFrame(tick);
+      }
+    };
+
+    computeTarget();
+    currentProgress = targetProgress;
+    setScrollProgress(currentProgress);
+    const initialIdx = Math.min(maxIndex, Math.max(0, Math.round(currentProgress * maxIndex)));
+    activeIndexRef.current = initialIdx;
+    setActiveIndex(initialIdx);
+
+    window.addEventListener("scroll", onScrollOrResize, { passive: true });
+    window.addEventListener("resize", onScrollOrResize, { passive: true });
 
     return () => {
-      window.removeEventListener("scroll", updateScroll);
-      cancelAnimationFrame(animId);
+      window.removeEventListener("scroll", onScrollOrResize);
+      window.removeEventListener("resize", onScrollOrResize);
+      if (animId !== null) cancelAnimationFrame(animId);
     };
-  }, [isDesktop]);
+  }, [isDesktop, maxIndex, reducedMotion]);
 
-  // Jump to specific project slide on desktop
-  const scrollToSlide = (idx: number) => {
-    const container = desktopContainerRef.current;
-    if (!container || typeof window === "undefined") return;
+  // Left/Right arrow keys navigate between projects while the pinned section is in view
+  useEffect(() => {
+    if (!isDesktop || typeof window === "undefined") return;
 
-    const rect = container.getBoundingClientRect();
-    const scrollTop = window.scrollY;
-    const containerTop = scrollTop + rect.top;
-    const totalScrollable = rect.height - window.innerHeight;
-    const targetY = containerTop + (idx / 3) * totalScrollable;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
 
-    window.scrollTo({
-      top: targetY,
-      behavior: "smooth",
-    });
-  };
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") {
+        return;
+      }
 
-  const progressPercentage = Math.round(25 + scrollProgress * 75);
+      const container = desktopContainerRef.current;
+      if (!container) return;
+
+      const rect = container.getBoundingClientRect();
+      const inView = rect.top <= HEADER_HEIGHT + 120 && rect.bottom >= window.innerHeight * 0.45;
+      if (!inView) return;
+
+      if (e.key === "ArrowRight" && activeIndexRef.current < maxIndex) {
+        e.preventDefault();
+        scrollToSlide(activeIndexRef.current + 1);
+      } else if (e.key === "ArrowLeft" && activeIndexRef.current > 0) {
+        e.preventDefault();
+        scrollToSlide(activeIndexRef.current - 1);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isDesktop, maxIndex, scrollToSlide]);
+
+  // Collect passport stamps as each of the 4 projects enters view (desktop pinned)
+  useEffect(() => {
+    if (!isDesktop || typeof window === "undefined") return;
+
+    const stampVisibleProject = () => {
+      const container = desktopContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const inView = rect.top <= window.innerHeight * 0.65 && rect.bottom >= HEADER_HEIGHT + 120;
+      if (!inView) return;
+
+      const project = projectsData[activeIndexRef.current];
+      if (project) {
+        collectStamp(project.slug as StampId);
+      }
+    };
+
+    stampVisibleProject();
+    window.addEventListener("scroll", stampVisibleProject, { passive: true });
+    return () => window.removeEventListener("scroll", stampVisibleProject);
+  }, [isDesktop, activeIndex, collectStamp]);
+
+  // Collect passport stamps for each project card on mobile/tablet (< 900px)
+  useEffect(() => {
+    if (isDesktop || typeof window === "undefined") return;
+    const listEl = mobileListRef.current;
+    if (!listEl) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const slug = entry.target.getAttribute("data-project-slug") as StampId | null;
+            if (slug) collectStamp(slug);
+          }
+        }
+      },
+      { rootMargin: "-10% 0px -20% 0px", threshold: 0.25 }
+    );
+
+    const cards = listEl.querySelectorAll<HTMLElement>("[data-project-slug]");
+    cards.forEach((card) => observer.observe(card));
+    return () => observer.disconnect();
+  }, [isDesktop, collectStamp]);
+
+  const progressPercentage = Math.round(((1 + scrollProgress * maxIndex) / totalProjects) * 100);
 
   return (
     <section
       id="work"
-      aria-label="Selected Works — Cinematic Editorial Showcase"
-      className="relative z-10 scroll-mt-20 overflow-x-clip"
+      aria-label="Selected Works"
+      className="relative z-10 scroll-mt-20"
     >
       {/* =========================================================================
-          DESKTOP: Pinned Horizontal Scroll-Driven Showcase (lg: ≥ 1024px)
+          DESKTOP (>= 900px, disabled under prefers-reduced-motion): Pinned Horizontal Showcase
           ========================================================================= */}
       <div
         ref={desktopContainerRef}
-        className="hidden lg:block relative min-h-[380vh]"
+        data-testid="work-pinned-wrapper"
+        className={reducedMotion ? "hidden" : "hidden min-[900px]:block relative h-[230svh]"}
       >
-        <div className="sticky top-0 h-screen w-full overflow-hidden flex flex-col justify-between py-8 px-8 xl:px-14 bg-[#F5F0E8]">
-          {/* Top Bar: Section Kicker, Title & Active Progress Indicator */}
-          <div className="w-full flex items-center justify-between pb-6 border-b border-[#DDD4C8] z-20">
-            <div className="flex items-center gap-4">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#722F42]" />
-              <span className="font-mono text-xs uppercase tracking-widest text-[#1D1B18] font-medium">
-                02 / SELECTED WORKS
-              </span>
-              <span className="text-[#DDD4C8]">/</span>
-              <span className="font-serif text-lg text-[#78716A] italic">
-                Typography-Led Commercial Showcase
-              </span>
+        <div className="sticky top-20 h-[calc(100svh-80px)] w-full overflow-hidden flex flex-col justify-between py-3 lg:py-4 bg-[var(--surface-canvas)] dock-safe-gutter work-pinned-stage">
+          {/* Pinned Section Header Row (Always visible inside the pinned area) */}
+          <div className="shrink-0 w-full max-w-7xl mx-auto px-6 lg:px-8 pb-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-4 z-20">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-[var(--accent-fill)] shrink-0" aria-hidden="true" />
+              <h2 className="font-mono text-xs uppercase tracking-wider text-[var(--ink-primary)] font-semibold whitespace-nowrap tabular-nums">
+                02 / WORK
+              </h2>
             </div>
 
-            {/* Interactive Progress Indicator: "01 / 04" + Animated Bar */}
-            <div className="flex items-center gap-6">
-              {/* Project Tab Buttons */}
-              <div className="flex items-center gap-2">
-                {projects.map((p, idx) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => scrollToSlide(idx)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-mono uppercase tracking-wider transition-all duration-300 cursor-pointer min-h-[36px] ${
-                      activeIndex === idx
-                        ? "bg-[#1D1B18] text-[#FFFCF7] shadow-xs"
-                        : "bg-[#FFFCF7] border border-[#DDD4C8] text-[#78716A] hover:border-[#1D1B18] hover:text-[#1D1B18]"
-                    }`}
-                  >
-                    <span>{p.num}</span>
-                    <span className="ml-1.5 hidden xl:inline">{p.businessName.split(" ")[0]}</span>
-                  </button>
-                ))}
+            {/* Project Tabs + Counter + Progress Bar */}
+            <div className="flex items-center gap-4">
+              <div
+                role="tablist"
+                aria-label="Selected work projects"
+                className="flex items-center gap-1.5"
+              >
+                {projectsData.map((project, idx) => {
+                  const isTabActive = activeIndex === idx;
+                  return (
+                    <button
+                      key={project.slug}
+                      type="button"
+                      role="tab"
+                      aria-selected={isTabActive}
+                      aria-label={`Show project ${project.number}: ${project.title}`}
+                      onClick={() => scrollToSlide(idx)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-mono uppercase tracking-wider transition-colors duration-200 cursor-pointer min-h-[36px] whitespace-nowrap tabular-nums ${
+                        isTabActive
+                          ? "bg-[var(--accent-fill)] text-[#FFFCF7] shadow-xs"
+                          : "bg-[var(--surface-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+                      }`}
+                    >
+                      <span>{project.number}</span>
+                      <span className="ml-1.5 hidden xl:inline">{project.shortLabel}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Progress Counter & Line */}
-              <div className="flex items-center gap-3 pl-4 border-l border-[#DDD4C8]">
-                <span className="font-mono text-xs tracking-widest text-[#1D1B18] font-semibold min-w-[54px]">
-                  0{activeIndex + 1} / 04
+              {/* 01 / 04 Counter + Progress Bar */}
+              <div className="flex items-center gap-2.5 pl-3 border-l border-[var(--border-subtle)]">
+                <span
+                  data-testid="work-counter"
+                  className="font-mono text-xs tracking-wider text-[var(--ink-primary)] font-semibold tabular-nums whitespace-nowrap"
+                >
+                  0{activeIndex + 1} / 0{totalProjects}
                 </span>
-                <div className="w-28 h-1 bg-[#DDD4C8] rounded-full overflow-hidden relative">
+                <div className="w-20 xl:w-24 h-1.5 bg-[var(--border-subtle)] rounded-full overflow-hidden" aria-hidden="true">
                   <div
                     style={{ width: `${progressPercentage}%` }}
-                    className="h-full bg-[#722F42] rounded-full transition-all duration-300 ease-out"
+                    className="h-full bg-[var(--accent-fill)] rounded-full transition-[width] duration-150 ease-out"
                   />
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Center Sliding Horizontal Track: 4 Projects (400% Width) */}
-          <div className="relative w-full flex-1 flex items-center overflow-hidden my-auto py-4">
+          {/* Centered Horizontal Card Track (Card 0 starts centered, Card 3 ends centered) */}
+          <div className="flex-1 min-h-0 w-full flex items-center overflow-hidden py-2">
             <div
+              data-testid="work-horizontal-track"
               style={{
-                transform: `translateX(-${scrollProgress * 75}%)`,
+                paddingInline: "calc(50% - var(--slide-w) / 2)",
+                gap: "var(--slide-gap)",
+                transform: `translate3d(calc(${-scrollProgress * maxIndex} * (var(--slide-w) + var(--slide-gap))), 0, 0)`,
                 willChange: "transform",
               }}
-              className="flex w-[400%] h-full items-center transition-transform duration-75 ease-out"
+              className="flex items-center"
             >
-              {projects.map((project, idx) => {
+              {projectsData.map((project, idx) => {
                 const isActive = activeIndex === idx;
                 return (
-                  <div
-                    key={project.id}
-                    className="w-1/4 h-full px-6 flex items-center justify-center"
+                  <article
+                    key={project.slug}
+                    data-testid={`work-card-${project.slug}`}
+                    data-active={isActive ? "true" : "false"}
+                    style={{ width: "var(--slide-w)" }}
+                    className={`shrink-0 h-[min(66svh,640px)] min-h-[400px] max-h-[calc(100svh-212px)] flex items-center rounded-[28px] p-5 lg:p-7 xl:p-9 bg-[var(--surface-card)] border border-[var(--border-subtle)] shadow-tactile-deep transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                      isActive ? "scale-100" : "scale-[0.94]"
+                    }`}
                   >
-                    <div
-                      className={`w-full max-w-6xl mx-auto rounded-[32px] p-10 xl:p-14 bg-[#FFFCF7] border border-[#DDD4C8] shadow-tactile-deep transition-all duration-700 ease-out ${
-                        isActive ? "scale-100 opacity-100" : "scale-[0.98] opacity-70"
-                      }`}
-                    >
-                      {/* Project Index Meta Bar */}
-                      <div className="flex items-baseline justify-between pb-6 border-b border-[#DDD4C8]/80 text-xs font-mono uppercase tracking-widest text-[#78716A]">
-                        <div className="flex items-baseline gap-3">
-                          <span className="font-serif text-3xl text-[#722F42] font-normal">
-                            {project.num}
+                    <div className="w-full grid grid-cols-12 gap-6 lg:gap-8 xl:gap-10 items-center">
+                      {/* Left Column: Number, Title, 1-line Outcome, 3-4 Chips, Full-Contrast CTAs */}
+                      <div className="col-span-5 flex flex-col justify-center space-y-4">
+                        <div className="flex items-baseline gap-2.5 text-xs font-mono uppercase tracking-wider text-[var(--ink-secondary)]">
+                          <span className="font-mono text-base xl:text-lg text-[var(--accent-primary)] font-semibold leading-none tabular-nums">
+                            {project.number}
                           </span>
-                          <span className="text-[#DDD4C8]">/</span>
-                          <span className="text-[#1D1B18] font-medium tracking-wider">
+                          <span className="text-[var(--ink-secondary)]" aria-hidden="true">/</span>
+                          <span className="text-[var(--ink-primary)] font-medium truncate">
                             {project.category}
                           </span>
                         </div>
-                        <div className="text-[11px] text-[#78716A]">
-                          <span>{project.location}</span>
+
+                        <h3 className="font-serif text-3xl lg:text-[2.25rem] xl:text-[2.75rem] text-[var(--ink-primary)] font-normal leading-[1.06] tracking-tight">
+                          {project.title}
+                        </h3>
+
+                        <p className="font-sans text-[15px] text-[var(--ink-secondary)] font-normal leading-relaxed">
+                          {project.outcome}
+                        </p>
+
+                        {/* 3-4 Concise Tech Chips */}
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {project.cardTech.map((tech) => (
+                            <span
+                              key={tech}
+                              className="px-2.5 py-1 rounded-full bg-[var(--surface-secondary)]/85 border border-[var(--border-subtle)] text-xs font-mono text-[var(--ink-primary)]"
+                            >
+                              {tech}
+                            </span>
+                          ))}
+                        </div>
+
+                        {/* Primary & Secondary CTAs — ALWAYS Full Contrast */}
+                        <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                          <a
+                            href={project.liveUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="group/btn inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--btn-solid-bg)] text-[var(--btn-solid-text)] text-xs font-sans font-medium uppercase tracking-wider hover:bg-[var(--accent-fill)] hover:text-[#FFFCF7] hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 min-h-[42px]"
+                          >
+                            <span>{project.ctaLabel}</span>
+                            <span className="text-xs group-hover/btn:translate-x-0.5 group-hover/btn:-translate-y-0.5 transition-transform duration-200">
+                              ↗
+                            </span>
+                          </a>
+
+                          <Link
+                            href={`/work/${project.slug}`}
+                            className="group/case inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[var(--ink-primary)]/35 bg-[var(--surface-card)] text-[var(--ink-primary)] text-xs font-sans font-medium uppercase tracking-wider hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-canvas)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 min-h-[42px]"
+                          >
+                            <span>Read case study</span>
+                            <span className="text-xs group-hover/case:translate-x-0.5 transition-transform duration-200">
+                              →
+                            </span>
+                          </Link>
                         </div>
                       </div>
 
-                      {/* Main Asymmetric Grid */}
-                      <div className="grid grid-cols-12 gap-10 xl:gap-14 items-start pt-8">
-                        {/* Left Column: Oversized Business Name & Profile */}
-                        <div className="col-span-5 space-y-6">
-                          <h3 className="font-serif text-4xl xl:text-5xl text-[#1D1B18] font-normal leading-[1.08] tracking-tight">
-                            {project.businessName}
-                          </h3>
-
-                          <div className="space-y-2">
-                            <p className="text-xs font-mono uppercase tracking-widest text-[#722F42] font-medium">
-                              About The Business
-                            </p>
-                            <p className="font-sans text-sm xl:text-base text-[#3D362E] font-normal leading-relaxed">
-                              {project.businessDescription}
-                            </p>
-                          </div>
-
-                          {/* Live Website Action Link */}
-                          {project.liveUrl && (
-                            <div className="pt-2">
-                              <a
-                                href={project.liveUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="group/btn inline-flex items-center gap-3 px-7 py-3.5 rounded-full bg-[#1D1B18] text-[#FFFCF7] text-xs font-sans font-medium uppercase tracking-wider hover:bg-[#722F42] hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 min-h-[46px]"
-                              >
-                                <span>{project.linkLabel}</span>
-                                <span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center text-xs group-hover/btn:translate-x-0.5 group-hover/btn:-translate-y-0.5 transition-transform duration-300">
-                                  ↗
-                                </span>
-                              </a>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Right Column: Platform Developed, Contribution, and Tech Stack */}
-                        <div className="col-span-7 space-y-6 pl-8 border-l border-[#DDD4C8]/70">
-                          {/* Digital Platform Developed */}
-                          <div className="space-y-2">
-                            <div className="flex items-center gap-2">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#722F42]" />
-                              <h4 className="text-xs font-mono uppercase tracking-widest text-[#1D1B18] font-semibold">
-                                Digital Platform Developed
-                              </h4>
-                            </div>
-                            <p className="font-sans text-base xl:text-lg text-[#29251F] font-normal leading-relaxed">
-                              {project.platformDeveloped}
-                            </p>
-                          </div>
-
-                          {/* Technical & Creative Contribution */}
-                          <div className="space-y-2 pt-2 border-t border-[#DDD4C8]/50">
-                            <h4 className="text-xs font-mono uppercase tracking-widest text-[#78716A] font-medium">
-                              Development Contribution
-                            </h4>
-                            <p className="font-sans text-xs xl:text-sm text-[#6E655B] font-normal leading-relaxed">
-                              {project.contribution}
-                            </p>
-                          </div>
-
-                          {/* Specialized Capabilities (for KADAK CODE) */}
-                          {project.capabilities && (
-                            <div className="space-y-2 pt-2 border-t border-[#DDD4C8]/50">
-                              <h4 className="text-xs font-mono uppercase tracking-widest text-[#78716A] font-medium">
-                                Studio Service Disciplines
-                              </h4>
-                              <div className="flex flex-wrap gap-2 pt-1">
-                                {project.capabilities.map((cap) => (
-                                  <span
-                                    key={cap}
-                                    className="px-3 py-1 rounded-full bg-[#F5F0E8] border border-[#DDD4C8] text-xs font-sans text-[#1D1B18] font-medium"
-                                  >
-                                    {cap}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Technology Stack */}
-                          <div className="space-y-2 pt-2 border-t border-[#DDD4C8]/50">
-                            <h4 className="text-xs font-mono uppercase tracking-widest text-[#78716A] font-medium">
-                              Technology Stack
-                            </h4>
-                            <div className="flex flex-wrap gap-2 pt-1">
-                              {project.techStack.map((tech) => (
-                                <span
-                                  key={tech}
-                                  className="px-3 py-1 rounded-full bg-[#EAE2D6]/80 border border-[#DDD4C8] text-xs font-mono text-[#1D1B18]"
-                                >
-                                  {tech}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
+                      {/* Right Column (Larger): 16:10 Rounded Media Frame (Dimmed ONLY when inactive) */}
+                      <div className="col-span-7 flex items-center justify-center">
+                        <ProjectMediaFrame
+                          project={project}
+                          dimmed={!isActive}
+                          sizes="(max-width: 1200px) 52vw, 680px"
+                          className="w-full max-h-[calc(min(66svh,640px)-56px)]"
+                        />
                       </div>
                     </div>
-                  </div>
+                  </article>
                 );
               })}
             </div>
           </div>
 
-          {/* Bottom Bar: Instructions and Quick Direct Controls */}
-          <div className="w-full flex items-center justify-between pt-4 border-t border-[#DDD4C8]/70 text-[11px] font-mono tracking-widest text-[#78716A] uppercase z-20">
-            <div className="flex items-center gap-2">
-              <span>SCROLL VERTICALLY TO SLIDE PROJECTS</span>
-              <span className="inline-block animate-pulse">→</span>
-            </div>
+          {/* Compact Pinned Footer Controls & GitHub Link */}
+          <div className="shrink-0 w-full max-w-7xl mx-auto px-6 lg:px-8 pt-2.5 border-t border-[var(--border-subtle)]/70 flex items-center justify-between text-xs font-mono uppercase tracking-wider text-[var(--ink-secondary)] z-20">
             <div className="flex items-center gap-3">
+              <span>Scroll or use ← → keys</span>
+              <span className="text-[var(--ink-secondary)]" aria-hidden="true">·</span>
+              <a
+                href="https://github.com/richards1928"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[var(--accent-primary)] hover:underline font-semibold"
+              >
+                More on GitHub ↗
+              </a>
+            </div>
+
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => scrollToSlide(Math.max(0, activeIndex - 1))}
+                onClick={() => scrollToSlide(activeIndex - 1)}
                 disabled={activeIndex === 0}
-                aria-label="Previous Slide"
-                className="px-3 py-1 rounded-full border border-[#DDD4C8] bg-[#FFFCF7] text-xs hover:border-[#1D1B18] disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer min-h-[32px]"
+                aria-label="Previous project"
+                className="px-3 py-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-primary)] text-xs hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer min-h-[32px]"
               >
-                ← PREV
+                ← Prev
               </button>
               <button
                 type="button"
-                onClick={() => scrollToSlide(Math.min(3, activeIndex + 1))}
-                disabled={activeIndex === 3}
-                aria-label="Next Slide"
-                className="px-3 py-1 rounded-full border border-[#DDD4C8] bg-[#FFFCF7] text-xs hover:border-[#1D1B18] disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer min-h-[32px]"
+                onClick={() => scrollToSlide(activeIndex + 1)}
+                disabled={activeIndex === maxIndex}
+                aria-label="Next project"
+                className="px-3 py-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-primary)] text-xs hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer min-h-[32px]"
               >
-                NEXT →
+                Next →
               </button>
             </div>
           </div>
@@ -413,139 +426,118 @@ export default function WorkAnchor() {
       </div>
 
       {/* =========================================================================
-          MOBILE: Natural Vertically Stacked Editorial Presentation (< 1024px)
+          MOBILE & TABLET (< 900px) OR prefers-reduced-motion: Vertical List — No Pinning
           ========================================================================= */}
-      <div className="lg:hidden py-20 px-4 min-[390px]:px-6 sm:px-8 max-w-4xl mx-auto space-y-14">
-        {/* Mobile Section Header */}
-        <div
-          ref={headerRef}
-          className={`pb-6 border-b border-[#DDD4C8] space-y-4 transition-all duration-800 ease-out ${
-            headerInView ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
-          }`}
-        >
-          <div className="flex items-center gap-2 text-xs font-mono tracking-widest text-[#78716A] uppercase">
-            <span className="w-2 h-2 rounded-full bg-[#722F42]" />
-            <span className="font-medium text-[#1D1B18]">02 / SELECTED WORKS</span>
+      <div
+        data-testid="work-vertical-list"
+        className={
+          reducedMotion
+            ? "section-spacing px-4 min-[390px]:px-6 sm:px-8 max-w-4xl mx-auto space-y-10 dock-safe-gutter"
+            : "min-[900px]:hidden section-spacing px-4 min-[390px]:px-6 sm:px-8 max-w-3xl mx-auto space-y-10"
+        }
+      >
+        {/* Section Header */}
+        <div className="pb-5 border-b border-[var(--border-subtle)] space-y-3">
+          <div className="flex items-center justify-between text-xs font-mono tracking-wider text-[var(--ink-secondary)] uppercase">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-[var(--accent-fill)]" aria-hidden="true" />
+              <span className="font-semibold text-[var(--ink-primary)] tabular-nums">02 / WORK</span>
+            </div>
+            <span className="text-[var(--accent-primary)] font-semibold tabular-nums">0{totalProjects} PROJECTS</span>
           </div>
 
-          <h2 className="font-serif text-3xl min-[390px]:text-4xl sm:text-5xl text-[#1D1B18] font-normal leading-[1.08] tracking-tight">
-            Selected <span className="italic font-serif text-[#722F42]">works</span> &amp; platforms.
+          <h2 className="font-serif text-3xl min-[390px]:text-4xl sm:text-5xl text-[var(--ink-primary)] font-normal leading-[1.08] tracking-tight">
+            Selected <span className="italic font-serif text-[var(--accent-primary)]">work</span> &amp; platforms.
           </h2>
-
-          <p className="font-sans text-sm sm:text-base text-[#6E655B] font-light leading-relaxed">
-            An editorial record of commercial businesses, digital platforms, and software architectures engineered in Hyderabad.
+          <p className="font-sans text-base text-[var(--ink-secondary)] leading-relaxed">
+            Client websites and products shipped in Hyderabad.
           </p>
         </div>
 
-        {/* Mobile Vertically Stacked Cards (Zero Horizontal Overflow, Natural Touch Scrolling) */}
-        <div className="space-y-12">
-          {projects.map((project, idx) => (
+        {/* Vertical Stack of Identical Compact Cards */}
+        <div ref={mobileListRef} className="space-y-8">
+          {projectsData.map((project) => (
             <article
-              key={project.id}
-              className="rounded-3xl p-6 sm:p-8 bg-[#FFFCF7] border border-[#DDD4C8] shadow-sm space-y-6"
+              key={project.slug}
+              data-project-slug={project.slug}
+              data-testid={`work-card-mobile-${project.slug}`}
+              className="rounded-3xl p-5 sm:p-6 bg-[var(--surface-card)] border border-[var(--border-subtle)] shadow-tactile-card space-y-5"
             >
-              {/* Mobile Card Header */}
-              <div className="flex items-baseline justify-between pb-4 border-b border-[#DDD4C8]/80 text-xs font-mono uppercase tracking-widest text-[#78716A]">
-                <div className="flex items-baseline gap-2">
-                  <span className="font-serif text-2xl text-[#722F42] font-normal">
-                    {project.num}
-                  </span>
-                  <span className="text-[#DDD4C8]">/</span>
-                  <span className="text-[#1D1B18] font-medium">{project.category}</span>
-                </div>
-                <span className="text-[10px]">0{idx + 1} / 04</span>
-              </div>
+              {/* 16:10 Media Frame */}
+              <ProjectMediaFrame
+                project={project}
+                sizes="(max-width: 640px) calc(100vw - 72px), 680px"
+              />
 
-              {/* Business Name */}
-              <div className="space-y-2">
-                <h3 className="font-serif text-2xl min-[390px]:text-3xl sm:text-4xl text-[#1D1B18] font-normal leading-tight">
-                  {project.businessName}
-                </h3>
-                <p className="text-xs font-sans text-[#78716A]">{project.location}</p>
-              </div>
-
-              {/* Business Description */}
-              <div className="space-y-1">
-                <p className="text-xs font-mono uppercase tracking-widest text-[#722F42] font-medium">
-                  About The Business
-                </p>
-                <p className="font-sans text-sm text-[#3D362E] leading-relaxed">
-                  {project.businessDescription}
-                </p>
-              </div>
-
-              {/* Digital Platform Developed */}
-              <div className="space-y-1 pt-3 border-t border-[#DDD4C8]/60">
-                <p className="text-xs font-mono uppercase tracking-widest text-[#1D1B18] font-semibold">
-                  Digital Platform Developed
-                </p>
-                <p className="font-sans text-sm text-[#29251F] leading-relaxed">
-                  {project.platformDeveloped}
-                </p>
-              </div>
-
-              {/* Contribution */}
-              <div className="space-y-1 pt-3 border-t border-[#DDD4C8]/60">
-                <p className="text-xs font-mono uppercase tracking-widest text-[#78716A] font-medium">
-                  Development Contribution
-                </p>
-                <p className="font-sans text-xs text-[#6E655B] leading-relaxed">
-                  {project.contribution}
-                </p>
-              </div>
-
-              {/* Specialized Capabilities (for KADAK CODE) */}
-              {project.capabilities && (
-                <div className="space-y-2 pt-3 border-t border-[#DDD4C8]/60">
-                  <p className="text-xs font-mono uppercase tracking-widest text-[#78716A] font-medium">
-                    Studio Service Disciplines
-                  </p>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {project.capabilities.map((cap) => (
-                      <span
-                        key={cap}
-                        className="px-3 py-1 rounded-full bg-[#F5F0E8] border border-[#DDD4C8] text-xs font-sans text-[#1D1B18]"
-                      >
-                        {cap}
-                      </span>
-                    ))}
+              {/* Project Meta & Content */}
+              <div className="space-y-3">
+                <div className="flex items-baseline justify-between text-xs font-mono uppercase tracking-wider text-[var(--ink-secondary)]">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-base text-[var(--accent-primary)] font-semibold leading-none tabular-nums">
+                      {project.number}
+                    </span>
+                    <span className="text-[var(--ink-secondary)]" aria-hidden="true">/</span>
+                    <span className="text-[var(--ink-primary)] font-medium">{project.category}</span>
                   </div>
+                  <span className="text-xs tabular-nums">{project.year}</span>
                 </div>
-              )}
 
-              {/* Technology Stack */}
-              <div className="space-y-2 pt-3 border-t border-[#DDD4C8]/60">
-                <p className="text-xs font-mono uppercase tracking-widest text-[#78716A] font-medium">
-                  Technology Stack
+                <h3 className="font-serif text-2xl min-[390px]:text-3xl text-[var(--ink-primary)] font-normal leading-tight">
+                  {project.title}
+                </h3>
+
+                <p className="font-sans text-[15px] text-[var(--ink-secondary)] leading-relaxed">
+                  {project.outcome}
                 </p>
+
+                {/* 3-4 Concise Tech Chips */}
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  {project.techStack.map((tech) => (
+                  {project.cardTech.map((tech) => (
                     <span
                       key={tech}
-                      className="px-2.5 py-0.5 rounded-full bg-[#EAE2D6]/80 border border-[#DDD4C8] text-[11px] font-mono text-[#1D1B18]"
+                      className="px-2.5 py-1 rounded-full bg-[var(--surface-secondary)]/85 border border-[var(--border-subtle)] text-xs font-mono text-[var(--ink-primary)]"
                     >
                       {tech}
                     </span>
                   ))}
                 </div>
-              </div>
 
-              {/* Action Button (44px min height touch target) */}
-              {project.liveUrl && (
-                <div className="pt-2">
+                {/* Primary & Secondary CTAs */}
+                <div className="flex flex-wrap items-center gap-3 pt-2">
                   <a
                     href={project.liveUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 w-full py-3.5 rounded-full bg-[#1D1B18] text-[#FFFCF7] text-xs font-sans font-medium uppercase tracking-wider hover:bg-[#722F42] active:translate-y-0 transition-all min-h-[44px]"
+                    className="inline-flex items-center justify-center gap-2 flex-1 min-w-[140px] px-5 py-3 rounded-full bg-[var(--btn-solid-bg)] text-[var(--btn-solid-text)] text-xs font-sans font-medium uppercase tracking-wider hover:bg-[var(--accent-fill)] hover:text-[#FFFCF7] transition-colors min-h-[44px]"
                   >
-                    <span>{project.linkLabel}</span>
+                    <span>{project.ctaLabel}</span>
                     <span>↗</span>
                   </a>
+
+                  <Link
+                    href={`/work/${project.slug}`}
+                    className="inline-flex items-center justify-center gap-2 flex-1 min-w-[150px] px-5 py-3 rounded-full border border-[var(--ink-primary)]/35 bg-[var(--surface-card)] text-[var(--ink-primary)] text-xs font-sans font-medium uppercase tracking-wider hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] transition-colors min-h-[44px]"
+                  >
+                    <span>Read case study</span>
+                    <span>→</span>
+                  </Link>
                 </div>
-              )}
+              </div>
             </article>
           ))}
+        </div>
+
+        {/* Mobile GitHub Footer Link */}
+        <div className="pt-2 text-center">
+          <a
+            href="https://github.com/richards1928"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-card)] font-mono text-xs uppercase tracking-wider text-[var(--accent-primary)] hover:border-[var(--accent-primary)] transition-colors min-h-[44px]"
+          >
+            <span>More on GitHub</span>
+            <span>↗</span>
+          </a>
         </div>
       </div>
     </section>
