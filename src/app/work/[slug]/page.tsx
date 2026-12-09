@@ -28,16 +28,38 @@ export async function generateMetadata({
   return {
     title: `${project.title} — Case Study`,
     description: project.outcome,
+    alternates: {
+      canonical: `/work/${project.slug}`,
+    },
     openGraph: {
       title: `${project.title} — Case Study | Richards Dakarapu`,
       description: project.outcome,
       url: `/work/${project.slug}`,
+      siteName: "Richards Dakarapu",
+      locale: "en_US",
       type: "article",
+      images: [
+        {
+          url: "/og-image.png",
+          width: 1200,
+          height: 630,
+          alt: `${project.title} — Case Study | Richards Dakarapu`,
+          type: "image/png",
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",
       title: `${project.title} — Case Study | Richards Dakarapu`,
       description: project.outcome,
+      images: [
+        {
+          url: "/og-image.png",
+          width: 1200,
+          height: 630,
+          alt: `${project.title} — Case Study | Richards Dakarapu`,
+        },
+      ],
     },
   };
 }

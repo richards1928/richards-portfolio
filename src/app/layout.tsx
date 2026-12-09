@@ -53,17 +53,23 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL || "https://richardsdakarapu.com";
+const siteUrl = (
+  process.env.NEXT_PUBLIC_SITE_URL || "https://richardsdakarapu.vercel.app"
+).replace(/\/$/, "");
+
+const socialTitle = "Richards Dakarapu — Full-Stack Developer";
+const socialDescription =
+  "Portfolio of Richards Dakarapu, a Full-Stack Developer in Hyderabad building modern web applications, custom business platforms, and interactive 3D experiences.";
+const socialImageAlt =
+  "Richards Dakarapu — Full-Stack Developer portfolio preview";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Richards Dakarapu — Full-Stack Developer & Creative Engineer",
+    default: socialTitle,
     template: "%s | Richards Dakarapu",
   },
-  description:
-    "Creative engineer in Hyderabad building websites, full-stack apps, and interactive 3D experiences for brands and founders.",
+  description: socialDescription,
   keywords: [
     "Richards Dakarapu",
     "Full-Stack Developer",
@@ -84,7 +90,7 @@ export const metadata: Metadata = {
     follow: true,
   },
   alternates: {
-    canonical: "/",
+    canonical: siteUrl,
   },
   icons: {
     icon: [
@@ -94,19 +100,34 @@ export const metadata: Metadata = {
     apple: "/icon.svg",
   },
   openGraph: {
-    title: "Richards Dakarapu — Full-Stack Developer & Creative Engineer",
-    description:
-      "Creative engineer in Hyderabad building websites, full-stack apps, and interactive 3D experiences for brands and founders.",
-    url: "/",
-    siteName: "Richards Dakarapu",
-    locale: "en_US",
     type: "website",
+    locale: "en_US",
+    url: siteUrl,
+    siteName: "Richards Dakarapu",
+    title: socialTitle,
+    description: socialDescription,
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: socialImageAlt,
+        type: "image/png",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Richards Dakarapu — Full-Stack Developer & Creative Engineer",
-    description:
-      "Creative engineer in Hyderabad building websites, full-stack apps, and interactive 3D experiences for brands and founders.",
+    title: socialTitle,
+    description: socialDescription,
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: socialImageAlt,
+      },
+    ],
   },
 };
 

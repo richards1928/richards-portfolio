@@ -5,7 +5,8 @@ export const SITE_CONFIG = {
   timezone: "Asia/Kolkata",
   email: "richardsdakarapu19@gmail.com",
   phone: "+91 6281967780",
-  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://richardsdakarapu.com",
+  siteUrl:
+    process.env.NEXT_PUBLIC_SITE_URL || "https://richardsdakarapu.vercel.app",
   githubUsername: "richards1928",
   githubUrl: "https://github.com/richards1928",
   linkedinUrl:
